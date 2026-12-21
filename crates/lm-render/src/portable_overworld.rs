@@ -215,6 +215,135 @@ pub fn render_smw_overworld_layer2_tilemap(
     Ok(canvas)
 }
 
+/// Renders SMW's overworld Layer 2 (8x8 SNES tilemap words) and Layer 1 (16x16 Map16 indices)
+/// with authentic SNES Mode 1 priority interleaving:
+/// BG2 low -> BG1 low -> BG2 high -> BG1 high.
+///
+/// # Errors
+///
+/// Rejects malformed layer dimensions, missing Map16/graphics/palette references, malformed
+/// palettes, or excessive output dimensions.
+#[allow(clippy::too_many_arguments)]
+pub fn render_smw_overworld_composed(
+    layer2: &lm_overworld::OverworldLayer,
+    layer1: &lm_overworld::OverworldLayer,
+    layer1_map16: &Map16SetFile,
+    graphics: &GraphicsInterchangeFile,
+    palette: &Palette,
+    backdrop: crate::Rgba,
+    show_layer1: bool,
+    show_layer2: bool,
+) -> Result<Canvas, PortableOverworldRenderError> {
+    let expected2 = layer2
+        .width
+        .checked_mul(layer2.height)
+        .ok_or(PortableOverworldRenderError::DimensionOverflow)?;
+    if layer2.tiles.len() != expected2 {
+        return Err(PortableOverworldRenderError::Scene(
+            OverworldRenderError::InvalidLayerShape {
+                layer: 2,
+                width: layer2.width,
+                height: layer2.height,
+                tiles: layer2.tiles.len(),
+            },
+        ));
+    }
+    let expected1 = layer1
+        .width
+        .checked_mul(layer1.height)
+        .ok_or(PortableOverworldRenderError::DimensionOverflow)?;
+    if layer1.tiles.len() != expected1 {
+        return Err(PortableOverworldRenderError::Scene(
+            OverworldRenderError::InvalidLayerShape {
+                layer: 1,
+                width: layer1.width,
+                height: layer1.height,
+                tiles: layer1.tiles.len(),
+            },
+        ));
+    }
+    let palettes = palette_rows(palette)?;
+    let definitions = layer1_map16
+        .set
+        .pages
+        .iter()
+        .flat_map(|page| page.tiles.iter())
+        .collect::<Vec<_>>();
+    if show_layer1 {
+        validate_map16_references(1, &layer1.tiles, definitions.len())?;
+    }
+    let mut scene = crate::Scene::default();
+    for high_priority in [false, true] {
+        if show_layer2 {
+            for (index, &word) in layer2.tiles.iter().enumerate() {
+                let subtile = lm_level::Subtile(word);
+                if subtile.priority() != high_priority {
+                    continue;
+                }
+                scene.instances.push(crate::TileInstance {
+                    tile_index: usize::from(subtile.tile_number()),
+                    palette_index: usize::from(subtile.palette()),
+                    x: i32::try_from(index % layer2.width)
+                        .map_err(|_| PortableOverworldRenderError::DimensionOverflow)?
+                        * 8,
+                    y: i32::try_from(index / layer2.width)
+                        .map_err(|_| PortableOverworldRenderError::DimensionOverflow)?
+                        * 8,
+                    x_flip: subtile.x_flip(),
+                    y_flip: subtile.y_flip(),
+                });
+            }
+        }
+        if show_layer1 {
+            for (index, &tile) in layer1.tiles.iter().enumerate() {
+                let def = definitions[usize::from(tile)];
+                let base_x = i32::try_from(index % layer1.width)
+                    .map_err(|_| PortableOverworldRenderError::DimensionOverflow)?
+                    * 16;
+                let base_y = i32::try_from(index / layer1.width)
+                    .map_err(|_| PortableOverworldRenderError::DimensionOverflow)?
+                    * 16;
+                for (subtile, dx, dy) in [
+                    (def.top_left, 0, 0),
+                    (def.top_right, 8, 0),
+                    (def.bottom_left, 0, 8),
+                    (def.bottom_right, 8, 8),
+                ] {
+                    if subtile.priority() != high_priority {
+                        continue;
+                    }
+                    scene.instances.push(crate::TileInstance {
+                        tile_index: usize::from(subtile.tile_number()),
+                        palette_index: usize::from(subtile.palette()),
+                        x: base_x + dx,
+                        y: base_y + dy,
+                        x_flip: subtile.x_flip(),
+                        y_flip: subtile.y_flip(),
+                    });
+                }
+            }
+        }
+    }
+    validate_scene_assets(
+        &scene.instances,
+        graphics.graphics.tiles.len(),
+        palettes.len(),
+    )?;
+    let width = layer2
+        .width
+        .checked_mul(8)
+        .ok_or(PortableOverworldRenderError::DimensionOverflow)?;
+    let height = layer2
+        .height
+        .checked_mul(8)
+        .ok_or(PortableOverworldRenderError::DimensionOverflow)?;
+    let mut canvas =
+        Canvas::from_pixels(width, height, vec![backdrop; width.saturating_mul(height)])
+            .map_err(PortableOverworldRenderError::Canvas)?;
+    draw_scene(&mut canvas, &scene, &graphics.graphics.tiles, &palettes);
+    Ok(canvas)
+}
+
 fn validate_map16_references(
     layer: u8,
     tiles: &[u16],
@@ -363,5 +492,67 @@ mod tests {
             render_smw_overworld_layer2_tilemap(&layer, &graphics, &palette),
             Err(PortableOverworldRenderError::MissingGraphicsTile { tile: 1, .. })
         ));
+    }
+
+    #[test]
+    fn composed_renderer_interleaves_mode1_priorities() {
+        // Tiles: 0 = transparent, 1 = red, 2 = green, 3 = blue, 4 = white.
+        let graphics = GraphicsInterchangeFile {
+            source_slot: 0,
+            graphics: GraphicsFile4bpp {
+                tiles: vec![
+                    IndexedTile::new([0; IndexedTile::PIXEL_COUNT]),
+                    IndexedTile::new([1; IndexedTile::PIXEL_COUNT]),
+                    IndexedTile::new([2; IndexedTile::PIXEL_COUNT]),
+                    IndexedTile::new([3; IndexedTile::PIXEL_COUNT]),
+                    IndexedTile::new([4; IndexedTile::PIXEL_COUNT]),
+                ],
+            },
+        };
+        let mut colors = vec![Bgr555(0); 16];
+        colors[1] = Bgr555(0x001f); // red
+        colors[2] = Bgr555(0x03e0); // green
+        colors[3] = Bgr555(0x7c00); // blue
+        colors[4] = Bgr555(0x7fff); // white
+        let palette = Palette { colors };
+        let map16 = Map16SetFile {
+            set: Map16Set {
+                pages: vec![Map16Page {
+                    tiles: vec![Map16Tile {
+                        // TL: BG1 low green (2)
+                        top_left: Subtile(2),
+                        // TR: BG1 low green (2)
+                        top_right: Subtile(2),
+                        // BL: BG1 high white (4 | 0x2000)
+                        bottom_left: Subtile(4 | 0x2000),
+                        // BR: transparent
+                        bottom_right: Subtile(0),
+                        acts_like: 0,
+                    }],
+                }],
+            },
+        };
+        // 2x2 Layer 2 (16x16 px):
+        // (0,0) BG2 low red (1)       vs BG1 low green  -> BG1 low green wins
+        // (1,0) BG2 high blue (3|pri) vs BG1 low green  -> BG2 high blue wins
+        // (0,1) BG2 high blue (3|pri) vs BG1 high white -> BG1 high white wins
+        // (1,1) BG2 low red (1)       vs BG1 trans      -> BG2 low red wins
+        let layer2 = OverworldLayer::new(2, 2, vec![1, 3 | 0x2000, 3 | 0x2000, 1]).unwrap();
+        let layer1 = OverworldLayer::new(1, 1, vec![0]).unwrap();
+        let rgba = |red, green, blue| crate::Rgba {
+            red,
+            green,
+            blue,
+            alpha: 255,
+        };
+        let backdrop = rgba(10, 20, 30);
+        let canvas = render_smw_overworld_composed(
+            &layer2, &layer1, &map16, &graphics, &palette, backdrop, true, true,
+        )
+        .unwrap();
+        assert_eq!(canvas.get(0, 0).unwrap(), rgba(0, 255, 0));
+        assert_eq!(canvas.get(8, 0).unwrap(), rgba(0, 0, 255));
+        assert_eq!(canvas.get(0, 8).unwrap(), rgba(255, 255, 255));
+        assert_eq!(canvas.get(8, 8).unwrap(), rgba(255, 0, 0));
     }
 }
