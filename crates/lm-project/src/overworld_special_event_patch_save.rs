@@ -76,6 +76,7 @@ impl Project {
             return Ok(false);
         }
         let planes = table.encode()?;
+        let mut staged = self.clone();
         match loaded.storage {
             SpecialEventRevealStorage::Fixed => {
                 assert_special_event_install_plan_shape(installation_plan)?;
@@ -87,7 +88,7 @@ impl Project {
                 {
                     return Err(SpecialEventRevealSaveError::InstallPlan);
                 }
-                self.install_relocatable_patch(installation_plan)?;
+                staged.install_relocatable_patch(installation_plan)?;
             }
             SpecialEventRevealStorage::Expanded {
                 source,
@@ -136,16 +137,17 @@ impl Project {
                         Some(previous_directions),
                     ),
                 ];
-                self.save_tagged_payloads_with_checksum(
+                staged.save_tagged_payloads_with_checksum(
                     "save native special-event reveals",
                     &requests,
                     checksum_field,
                 )?;
             }
         }
-        if self.load_special_event_reveals_detected(locator)?.table != *table {
+        if staged.load_special_event_reveals_detected(locator)?.table != *table {
             return Err(SpecialEventRevealSaveError::ReopenMismatch);
         }
+        *self = staged;
         Ok(true)
     }
 }

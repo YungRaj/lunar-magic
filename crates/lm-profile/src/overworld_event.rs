@@ -8,7 +8,7 @@ pub const SMW_US_V1_OVERWORLD_EVENT_SOURCE_OPERAND_OFFSET: usize = 0x02_5a74;
 pub const SMW_US_V1_OVERWORLD_EVENT_DESTINATION_OPERAND_OFFSET: usize = 0x02_5a84;
 pub const SMW_US_V1_OVERWORLD_EVENT_FIXED_ENTRIES: usize = 112;
 pub const SMW_US_V1_OVERWORLD_EVENT_SEARCH_START: usize = 0x08_0000;
-pub const SMW_US_V1_OVERWORLD_EVENT_SEARCH_END: usize = 0x09_0000;
+pub const SMW_US_V1_OVERWORLD_EVENT_SEARCH_END: usize = 0x10_0000;
 
 #[must_use]
 pub const fn smw_us_v1_overworld_event_reveal_locator() -> OverworldEventRevealLocator {

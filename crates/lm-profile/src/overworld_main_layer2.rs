@@ -240,7 +240,7 @@ pub fn save_smw_us_v1_main_overworld_layer2(
         },
         mapper: Mapper::LoRom,
         allocation_policy: allocation,
-        previous_block,
+        previous_block: previous_block.clone(),
         reuse_identical: options.reuse_identical,
         maximum_payload_len: 0x8000,
         erase_fill: options.erase_fill,
@@ -262,15 +262,30 @@ pub fn save_smw_us_v1_main_overworld_layer2(
     }
     let high_bytes = high_snes.to_le_bytes();
     let mut staged = project.clone();
-    let mut saved = staged.save_tagged_payloads_with_checksum_and_writes(
-        "save playable main-overworld Layer 2",
-        &[request],
-        &[RomWrite {
-            offset: SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD,
-            bytes: high_bytes[..2].to_vec(),
-        }],
-        checksum_field,
-    )?;
+    let high_write = [RomWrite {
+        offset: SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD,
+        bytes: high_bytes[..2].to_vec(),
+    }];
+    let mut saved = if let Some(previous) = previous_block {
+        let manifest = lm_project::RatsOwnershipManifest {
+            owned: vec![previous],
+            retained: Vec::new(),
+        };
+        staged.save_tagged_payloads_with_checksum_writes_and_reclamation(
+            "save playable main-overworld Layer 2",
+            &[request],
+            &high_write,
+            checksum_field,
+            &manifest,
+        )?
+    } else {
+        staged.save_tagged_payloads_with_checksum_and_writes(
+            "save playable main-overworld Layer 2",
+            &[request],
+            &high_write,
+            checksum_field,
+        )?
+    };
     let saved = saved.remove(0);
     if saved.block.payload.start != predicted.block.payload.start {
         return Err(SmwUsV1MainOverworldLayer2Error::AllocationPrediction {

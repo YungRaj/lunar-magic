@@ -16,6 +16,7 @@ use std::fmt;
 #[derive(Clone, Debug)]
 pub struct SmwMainOverworldLayer2Controller {
     revision: u64,
+    edit_revision: u64,
     source_file_bytes: Vec<u8>,
     baseline: OverworldLayer,
     layer: OverworldLayer,
@@ -47,6 +48,7 @@ impl SmwMainOverworldLayer2Controller {
         let loaded = load_smw_us_v1_main_overworld_layer2(&Project::new(image))?;
         Ok(Self {
             revision: snapshot.revision,
+            edit_revision: 0,
             source_file_bytes: snapshot.rom_bytes.clone(),
             baseline: loaded.layer.clone(),
             layer: loaded.layer,
@@ -56,6 +58,11 @@ impl SmwMainOverworldLayer2Controller {
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+
+    #[must_use]
+    pub const fn edit_revision(&self) -> u64 {
+        self.edit_revision
     }
 
     #[must_use]
@@ -93,6 +100,38 @@ impl SmwMainOverworldLayer2Controller {
                 .map_err(|error| SmwMainOverworldLayer2ControllerError::Edit { command, error })?;
         }
         self.layer = staged;
+        if !edits.is_empty() {
+            self.edit_revision = self.edit_revision.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    /// Replaces the entire staged Layer 2 tilemap while preserving the commit baseline.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a layer whose dimensions do not match the authentic 128x64 plane.
+    pub fn replace_layer(
+        &mut self,
+        layer: OverworldLayer,
+    ) -> Result<(), SmwMainOverworldLayer2ControllerError> {
+        if layer.width != self.baseline.width
+            || layer.height != self.baseline.height
+            || layer.tiles.len() != self.baseline.tiles.len()
+        {
+            return Err(SmwMainOverworldLayer2ControllerError::Edit {
+                command: 0,
+                error: OverworldEditError::InvalidLayerShape {
+                    width: layer.width,
+                    height: layer.height,
+                    tiles: layer.tiles.len(),
+                },
+            });
+        }
+        if self.layer != layer {
+            self.layer = layer;
+            self.edit_revision = self.edit_revision.wrapping_add(1);
+        }
         Ok(())
     }
 

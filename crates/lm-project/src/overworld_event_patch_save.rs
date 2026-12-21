@@ -87,14 +87,16 @@ impl Project {
             erase_fill: fill,
         };
         let requests = event_save_requests(0, table, layout, &options)?;
-        let mut results = self.save_tagged_payloads_with_checksum(
+        let mut staged = self.clone();
+        let mut results = staged.save_tagged_payloads_with_checksum(
             "save native overworld event reveals",
             &requests,
             checksum_field,
         )?;
-        if self.load_overworld_event_reveals_detected(locator)?.table != *table {
+        if staged.load_overworld_event_reveals_detected(locator)?.table != *table {
             return Err(OverworldEventRevealSaveError::ReopenMismatch);
         }
+        *self = staged;
         Ok(SavedEventRevealTable {
             sources: results.remove(0),
             destinations: results.remove(0),

@@ -216,7 +216,10 @@ impl Project {
             |description: &str, payload: Vec<u8>, low_word_offset, bank_offset, previous_block| {
                 PayloadSaveRequest {
                     description: description.into(),
-                    maximum_payload_len: EventTilemapBuffers::PRIMARY_LEN + 3,
+                    // Worst-case LZ2 literal framing adds 1 header byte per 32 bytes plus $FF.
+                    maximum_payload_len: EventTilemapBuffers::PRIMARY_LEN
+                        + EventTilemapBuffers::PRIMARY_LEN.div_ceil(32)
+                        + 1,
                     payload,
                     pointer: PayloadPointer::Split {
                         low_word_offset,
@@ -230,7 +233,8 @@ impl Project {
                     erase_fill: fill,
                 }
             };
-        self.save_tagged_payloads_with_checksum(
+        let mut staged = self.clone();
+        staged.save_tagged_payloads_with_checksum(
             "save native overworld event tilemaps",
             &[
                 request(
@@ -250,13 +254,14 @@ impl Project {
             ],
             checksum_field,
         )?;
-        if self
+        if staged
             .load_event_tilemap_buffers_detected(locator, compression)?
             .buffers
             != *buffers
         {
             return Err(EventTilemapPatchError::ReopenMismatch);
         }
+        *self = staged;
         Ok(true)
     }
 }

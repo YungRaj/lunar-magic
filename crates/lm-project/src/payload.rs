@@ -366,16 +366,44 @@ impl Project {
             validate_request(self, request)?;
         }
         let original = self.rom.logical_bytes().to_vec();
-        let mut staged = expanded_staging_image(&original, requests)?;
-        let mut results = Vec::with_capacity(requests.len());
-        for (request, pointer_group) in requests.iter().zip(&pointer_groups) {
-            results.push(stage_request(
-                &mut staged,
-                request,
-                pointer_group,
-                &pointer_ranges,
-            )?);
-        }
+        let can_try_without_expansion = requests
+            .iter()
+            .any(|request| request.allocation_policy.search.end > original.len())
+            && requests
+                .iter()
+                .all(|request| request.allocation_policy.search.start < original.len());
+        let try_stage = |mut buffer: Vec<u8>, clamp_to_len: bool| {
+            let limit = buffer.len();
+            let mut results = Vec::with_capacity(requests.len());
+            for (request, pointer_group) in requests.iter().zip(&pointer_groups) {
+                let mut adjusted;
+                let effective = if clamp_to_len && request.allocation_policy.search.end > limit {
+                    adjusted = request.clone();
+                    adjusted.allocation_policy.search.end = limit;
+                    &adjusted
+                } else {
+                    request
+                };
+                results.push(stage_request(
+                    &mut buffer,
+                    effective,
+                    pointer_group,
+                    &pointer_ranges,
+                )?);
+            }
+            Ok::<_, PayloadSaveError>((buffer, results))
+        };
+        let (mut staged, results) = if can_try_without_expansion {
+            match try_stage(original.clone(), true) {
+                Ok(pair) => pair,
+                Err(PayloadSaveError::Allocation(lm_rats::AllocationError::NoSpace { .. })) => {
+                    try_stage(expanded_staging_image(&original, requests)?, false)?
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            try_stage(expanded_staging_image(&original, requests)?, false)?
+        };
         for (write, range) in extra_writes.iter().zip(extra_ranges) {
             let image_len = staged.len();
             let target = staged

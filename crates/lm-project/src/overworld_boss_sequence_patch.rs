@@ -125,7 +125,8 @@ impl Project {
                 }],
             });
         }
-        self.install_relocatable_patch(&RelocatablePatchPlan {
+        let mut staged = self.clone();
+        staged.install_relocatable_patch(&RelocatablePatchPlan {
             description: "save native overworld boss-sequence messages".into(),
             mapper: locator.mapper,
             allocation: allocation.clone(),
@@ -137,9 +138,10 @@ impl Project {
             }],
             writes,
         })?;
-        if self.load_boss_sequence_messages_detected(locator)?.table != *table {
+        if staged.load_boss_sequence_messages_detected(locator)?.table != *table {
             return Err(BossSequencePatchError::ReopenMismatch);
         }
+        *self = staged;
         Ok(true)
     }
 }

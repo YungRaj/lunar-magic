@@ -183,13 +183,20 @@ pub fn save_smw_us_v1_complete_map16(
         reuse_identical: options.reuse_identical,
         erase_fill: options.erase_fill,
     };
-    save_smw_us_v1_transferred_map16(
-        &mut staged,
-        &foreground[..base_definition_words],
-        &acts_like[..transferred.acts_like.len()],
-        checksum_field,
-        &base_options,
-    )?;
+    // NOTE: `native_map16_transfer` currently shares 0x25c72/0x25c79/0x25c8d with
+    // `overworld_main_layer2` ($04:DC72). Skip writing it whenever the base prefix is unchanged
+    // so saving Map16 pages 2+ never touches or relocates the overworld Layer 2 tilemap.
+    if foreground[..base_definition_words] != transferred.definitions
+        || acts_like[..transferred.acts_like.len()] != transferred.acts_like
+    {
+        save_smw_us_v1_transferred_map16(
+            &mut staged,
+            &foreground[..base_definition_words],
+            &acts_like[..transferred.acts_like.len()],
+            checksum_field,
+            &base_options,
+        )?;
+    }
     let primary_options = SmwUsV1PrimaryMap16SaveOptions {
         allocation: options.allocation.clone(),
         reuse_identical: options.reuse_identical,
