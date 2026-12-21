@@ -4806,7 +4806,7 @@ impl RomOverworldEditor {
             w.gfx1c_override.is_some() || w.gfx1d_override.is_some() || w.gfx1e_override.is_some()
         });
         let busy = self.image_loader.is_running() || self.transfer_busy();
-        egui::CollapsingHeader::new("Import image & theme (PNG/BMP)")
+        egui::CollapsingHeader::new("Import image & theme (PNG/JPG/BMP)")
             .id_salt("main-ow-image-import")
             .default_open(false)
             .show(ui, |ui| {
@@ -4878,8 +4878,29 @@ impl RomOverworldEditor {
                         ui.checkbox(&mut self.image_import.flip_dedup, "Flip dedup");
                     });
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Choose PNG/BMP…").clicked()
-                            && let Some(path) = crate::dialogs::choose_map16_bitmap()
+                        ui.checkbox(&mut self.image_import.key_outer_bg, "Key out outer bg")
+                            .on_hover_text("Flood-fill matching border color transparent from the 4 edges (preserves interior white text)");
+                        if self.image_import.key_outer_bg {
+                            ui.add(
+                                egui::Slider::new(&mut self.image_import.key_tolerance, 0..=80)
+                                    .text("Tol"),
+                            );
+                        }
+                    });
+                    let has_l2_marquee = self.tile_selection.is_some_and(|s| s.layer == 1);
+                    if self.image_import.mode == image_import::ImageImportMode::FullMap {
+                        ui.add_enabled(
+                            has_l2_marquee,
+                            egui::Checkbox::new(
+                                &mut self.image_import.protect_marquee,
+                                "Protect marquee region (no merge)",
+                            ),
+                        )
+                        .on_hover_text("Draw a Layer 2 Marquee box around a hero castle/logo to lock its tiles from being merged");
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Choose image…").clicked()
+                            && let Some(path) = crate::dialogs::choose_overworld_image()
                         {
                             let request = crate::document_loader::BoundedRead::new(
                                 path,
@@ -4946,6 +4967,14 @@ impl RomOverworldEditor {
         } else {
             (self.x.min(127), self.y.min(63))
         };
+        let protected_rect = (self.image_import.protect_marquee
+            && self.image_import.mode == image_import::ImageImportMode::FullMap)
+            .then_some(
+                self.tile_selection
+                    .filter(|s| s.layer == 1)
+                    .map(|s| s.bounds()),
+            )
+            .flatten();
         let imported = {
             let workspace = self
                 .main_layer2_workspace
@@ -4961,6 +4990,7 @@ impl RomOverworldEditor {
                 map,
                 cursor_x,
                 cursor_y,
+                protected_rect,
             )?
         };
         let workspace = self

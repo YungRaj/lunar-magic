@@ -24,6 +24,15 @@ pub(crate) fn choose_map16_bitmap() -> Option<PathBuf> {
         .pick_file()
 }
 
+pub(crate) fn choose_overworld_image() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Image file", &["png", "jpg", "jpeg", "bmp"])
+        .add_filter("PNG image", &["png"])
+        .add_filter("JPEG image", &["jpg", "jpeg"])
+        .add_filter("Windows bitmap", &["bmp"])
+        .pick_file()
+}
+
 pub(crate) fn choose_snes_graphics_set() -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title("Select SNES GFX Set")

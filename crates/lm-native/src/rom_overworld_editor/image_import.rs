@@ -1,10 +1,14 @@
 //! PNG/BMP image import into playable SMW overworld Layer 2 tilemaps, 3bpp GFX1C/GFX1D slots,
 //! and vanilla Area palettes, plus curated overworld theme palette presets.
 
-use lm_app::decode_map16_bitmap_image;
-use lm_graphics::{Bgr555, IndexedTile, Palette, Rgb8, WuQuantizer};
+use lm_app::{
+    DecodedMap16Bitmap, MAP16_BITMAP_MAX_DIMENSION, MAP16_BITMAP_MAX_PIXELS,
+    decode_map16_bitmap_image,
+};
+use lm_graphics::{Bgr555, IndexedTile, Palette, Rgb8, Rgba8, WuQuantizer};
 use lm_overworld::OverworldLayer;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::io::Cursor;
 
 pub(super) const MAX_OVERWORLD_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const TILES_PER_GFX_FILE: usize = 128;
@@ -123,6 +127,9 @@ pub(super) struct ImageImportForm {
     pub(super) filter: ImageScaleFilter,
     pub(super) dither: bool,
     pub(super) flip_dedup: bool,
+    pub(super) key_outer_bg: bool,
+    pub(super) key_tolerance: u8,
+    pub(super) protect_marquee: bool,
     pub(super) last_summary: Option<String>,
 }
 
@@ -136,6 +143,9 @@ impl Default for ImageImportForm {
             filter: ImageScaleFilter::Smooth,
             dither: false,
             flip_dedup: true,
+            key_outer_bg: false,
+            key_tolerance: 32,
+            protect_marquee: false,
             last_summary: None,
         }
     }
@@ -572,9 +582,157 @@ impl OverworldThemePreset {
     }
 }
 
-/// Decodes a PNG or BMP image, resizes it to match `form.mode`, quantizes it to SNES Area
-/// palettes (3bpp, colors 1..=7), slices into 8×8 tiles with optional H/V flip deduplication
-/// and nearest-tile merging when over budget, and produces staged graphics + tilemap updates.
+/// Decodes a PNG, BMP, or JPEG image with strict dimension and byte bounds.
+pub(super) fn decode_overworld_image(bytes: &[u8]) -> Result<DecodedMap16Bitmap, String> {
+    if bytes.len() as u64 > MAX_OVERWORLD_IMAGE_BYTES {
+        return Err(format!(
+            "image exceeds {MAX_OVERWORLD_IMAGE_BYTES} byte limit"
+        ));
+    }
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+        decoder
+            .read_info()
+            .map_err(|error| format!("could not read JPEG header: {error}"))?;
+        let info = decoder.info().ok_or("JPEG header metadata is missing")?;
+        let width = usize::from(info.width);
+        let height = usize::from(info.height);
+        if width == 0
+            || height == 0
+            || width > MAP16_BITMAP_MAX_DIMENSION
+            || height > MAP16_BITMAP_MAX_DIMENSION
+            || width.saturating_mul(height) > MAP16_BITMAP_MAX_PIXELS
+        {
+            return Err(format!("JPEG dimensions {width}x{height} are out of range"));
+        }
+        let data = decoder
+            .decode()
+            .map_err(|error| format!("could not decode JPEG pixels: {error}"))?;
+        let pixels = match info.pixel_format {
+            jpeg_decoder::PixelFormat::L8 => data
+                .into_iter()
+                .map(|v| Rgba8 {
+                    red: v,
+                    green: v,
+                    blue: v,
+                    alpha: 255,
+                })
+                .collect(),
+            jpeg_decoder::PixelFormat::RGB24 => data
+                .chunks_exact(3)
+                .map(|c| Rgba8 {
+                    red: c[0],
+                    green: c[1],
+                    blue: c[2],
+                    alpha: 255,
+                })
+                .collect(),
+            jpeg_decoder::PixelFormat::CMYK32 => data
+                .chunks_exact(4)
+                .map(|c| {
+                    let k = f32::from(c[3]) / 255.0;
+                    Rgba8 {
+                        red: (f32::from(c[0]) * k).round().clamp(0.0, 255.0) as u8,
+                        green: (f32::from(c[1]) * k).round().clamp(0.0, 255.0) as u8,
+                        blue: (f32::from(c[2]) * k).round().clamp(0.0, 255.0) as u8,
+                        alpha: 255,
+                    }
+                })
+                .collect(),
+            jpeg_decoder::PixelFormat::L16 => data
+                .chunks_exact(2)
+                .map(|c| {
+                    let v = c[0];
+                    Rgba8 {
+                        red: v,
+                        green: v,
+                        blue: v,
+                        alpha: 255,
+                    }
+                })
+                .collect(),
+        };
+        return Ok(DecodedMap16Bitmap {
+            width,
+            height,
+            pixels,
+        });
+    }
+    decode_map16_bitmap_image(bytes)
+        .map_err(|error| format!("could not decode PNG/BMP/JPEG image: {error}"))
+}
+
+/// Flood-fills `alpha = 0` strictly inward from the four outer borders for pixels matching the
+/// border color within `tolerance` (preserving enclosed interior colors like white lettering).
+fn flood_fill_outer_background(rgba: &mut [[u8; 4]], width: usize, height: usize, tolerance: u8) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let key = rgba[0];
+    let tol = i16::from(tolerance);
+    let matches = |p: [u8; 4]| -> bool {
+        p[3] < 128
+            || ((i16::from(p[0]) - i16::from(key[0])).abs() <= tol
+                && (i16::from(p[1]) - i16::from(key[1])).abs() <= tol
+                && (i16::from(p[2]) - i16::from(key[2])).abs() <= tol)
+    };
+    let mut visited = vec![false; width * height];
+    let mut queue = VecDeque::new();
+    for x in 0..width {
+        for y in [0, height - 1] {
+            let idx = y * width + x;
+            if !visited[idx] && matches(rgba[idx]) {
+                visited[idx] = true;
+                queue.push_back((x, y));
+            }
+        }
+    }
+    for y in 0..height {
+        for x in [0, width - 1] {
+            let idx = y * width + x;
+            if !visited[idx] && matches(rgba[idx]) {
+                visited[idx] = true;
+                queue.push_back((x, y));
+            }
+        }
+    }
+    while let Some((x, y)) = queue.pop_front() {
+        rgba[y * width + x] = [0, 0, 0, 0];
+        if x > 0 {
+            let ni = y * width + (x - 1);
+            if !visited[ni] && matches(rgba[ni]) {
+                visited[ni] = true;
+                queue.push_back((x - 1, y));
+            }
+        }
+        if x + 1 < width {
+            let ni = y * width + (x + 1);
+            if !visited[ni] && matches(rgba[ni]) {
+                visited[ni] = true;
+                queue.push_back((x + 1, y));
+            }
+        }
+        if y > 0 {
+            let ni = (y - 1) * width + x;
+            if !visited[ni] && matches(rgba[ni]) {
+                visited[ni] = true;
+                queue.push_back((x, y - 1));
+            }
+        }
+        if y + 1 < height {
+            let ni = (y + 1) * width + x;
+            if !visited[ni] && matches(rgba[ni]) {
+                visited[ni] = true;
+                queue.push_back((x, y + 1));
+            }
+        }
+    }
+}
+
+/// Decodes a PNG, BMP, or JPEG image, resizes it to match `form.mode`, quantizes it to SNES
+/// palettes (3bpp, colors 1..=7), slices into 8×8 tiles with optional H/V flip deduplication,
+/// protected hero-region locking, and perceptual k-medoid merging when over budget.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn import_overworld_image(
     bytes: &[u8],
     form: &ImageImportForm,
@@ -584,9 +742,9 @@ pub(super) fn import_overworld_image(
     composed_map: usize,
     cursor_x: usize,
     cursor_y: usize,
+    protected_rect: Option<((usize, usize), (usize, usize))>,
 ) -> Result<ImportedOverworldImage, String> {
-    let decoded = decode_map16_bitmap_image(bytes)
-        .map_err(|error| format!("could not decode PNG/BMP image: {error}"))?;
+    let decoded = decode_overworld_image(bytes)?;
     let (target_w, target_h) = match form.mode {
         ImageImportMode::FullMap => (512usize, 512usize),
         ImageImportMode::Viewport => (256usize, 224usize),
@@ -596,7 +754,7 @@ pub(super) fn import_overworld_image(
         ),
         ImageImportMode::TileSheetOnly => (128usize, ((decoded.height.min(128)) / 8).max(1) * 8),
     };
-    let rgba = resize_rgba(
+    let mut rgba = resize_rgba(
         &decoded.pixels,
         decoded.width,
         decoded.height,
@@ -604,6 +762,9 @@ pub(super) fn import_overworld_image(
         target_h,
         form.filter,
     );
+    if form.key_outer_bg {
+        flood_fill_outer_background(&mut rgba, target_w, target_h, form.key_tolerance);
+    }
     let tiles_x = target_w / 8;
     let tiles_y = target_h / 8;
     let tile_count = tiles_x * tiles_y;
@@ -801,8 +962,22 @@ pub(super) fn import_overworld_image(
             let active_indices: Vec<usize> = (0..tile_count).filter(|&i| !skip_tiles[i]).collect();
             let active_raw: Vec<([u8; 64], usize)> =
                 active_indices.iter().map(|&i| raw_tiles[i]).collect();
+            let active_protected: Vec<bool> = active_indices
+                .iter()
+                .map(|&i| {
+                    let Some(((px0, py0), (px1, py1))) = protected_rect else {
+                        return false;
+                    };
+                    let tx = i % tiles_x;
+                    let ty = i / tiles_x;
+                    let gx = stamp_origin.0 + tx;
+                    let gy = stamp_origin.1 + ty;
+                    gx >= px0 && gx <= px1 && gy >= py0 && gy <= py1
+                })
+                .collect();
             let (kept, active_refs, flip_reused, merged) = dedup_and_fit_tiles(
                 &active_raw,
+                &active_protected,
                 &next_palette,
                 col_offset,
                 budget,
@@ -1222,6 +1397,7 @@ fn flip_sig_4x4(sig: &[[u8; 3]; 16], fx: bool, fy: bool) -> [[u8; 3]; 16] {
 
 fn dedup_and_fit_tiles(
     raw_tiles: &[([u8; 64], usize)],
+    protected: &[bool],
     palette: &Palette,
     col_offset: usize,
     budget: usize,
@@ -1230,6 +1406,7 @@ fn dedup_and_fit_tiles(
     let mut index_map: HashMap<[u8; 64], usize> = HashMap::new();
     let mut uniques: Vec<[u8; 64]> = Vec::new();
     let mut unique_rows: Vec<usize> = Vec::new();
+    let mut unique_protected: Vec<bool> = Vec::new();
     let mut counts: Vec<usize> = Vec::new();
     let mut initial_refs: Vec<(usize, u16)> = Vec::with_capacity(raw_tiles.len());
     let mut flip_reused = 0usize;
@@ -1245,7 +1422,8 @@ fn dedup_and_fit_tiles(
         &[(false, false, 0x0000)]
     };
 
-    for &(ref pixels, row) in raw_tiles {
+    for (tile_i, &(ref pixels, row)) in raw_tiles.iter().enumerate() {
+        let is_prot = protected.get(tile_i).copied().unwrap_or(false);
         let mut found = None;
         for &(fx, fy, bits) in orientations {
             let candidate = if fx || fy {
@@ -1263,12 +1441,14 @@ fn dedup_and_fit_tiles(
         }
         if let Some((id, bits)) = found {
             counts[id] += 1;
+            unique_protected[id] |= is_prot;
             initial_refs.push((id, bits));
         } else {
             let id = uniques.len();
             index_map.insert(*pixels, id);
             uniques.push(*pixels);
             unique_rows.push(row.min(7));
+            unique_protected.push(is_prot);
             counts.push(1);
             initial_refs.push((id, 0));
         }
@@ -1311,26 +1491,68 @@ fn dedup_and_fit_tiles(
         })
         .collect();
 
-    let first = (0..n)
-        .max_by(|&a, &b| counts[a].cmp(&counts[b]).then_with(|| b.cmp(&a)))
-        .unwrap_or(0);
     let mut selected = vec![false; n];
     let mut kept_old_ids = Vec::with_capacity(budget);
     let mut min_dist = vec![u64::MAX; n];
-    let mut newest = first;
 
-    for _ in 0..budget {
-        selected[newest] = true;
-        kept_old_ids.push(newest);
+    // Lock all unique tiles belonging to the user's protected hero marquee region first.
+    let mut seed_ids: Vec<usize> = (0..n).filter(|&i| unique_protected[i]).collect();
+    if seed_ids.is_empty() {
+        let first = (0..n)
+            .max_by(|&a, &b| counts[a].cmp(&counts[b]).then_with(|| b.cmp(&a)))
+            .unwrap_or(0);
+        seed_ids.push(first);
+    } else if seed_ids.len() > budget {
+        seed_ids.sort_by(|&a, &b| counts[b].cmp(&counts[a]).then_with(|| a.cmp(&b)));
+        seed_ids.truncate(budget);
+    }
+    for &sid in &seed_ids {
+        selected[sid] = true;
+        kept_old_ids.push(sid);
+    }
+    // Initialize min_dist against all locked seed tiles.
+    for &sid in &seed_ids {
+        let vars: Vec<[[u8; 3]; 16]> = orientations
+            .iter()
+            .map(|&(fx, fy, _)| flip_sig_4x4(&sigs[sid], fx, fy))
+            .collect();
+        for i in 0..n {
+            if selected[i] {
+                continue;
+            }
+            let mut d = min_dist[i];
+            for var in &vars {
+                let candidate = sig_4x4_err(&sigs[i], var);
+                if candidate < d {
+                    d = candidate;
+                }
+            }
+            min_dist[i] = d;
+        }
+    }
+
+    while kept_old_ids.len() < budget {
+        let mut best_next = 0usize;
+        let mut best_score = -1.0_f64;
+        for i in 0..n {
+            if selected[i] {
+                continue;
+            }
+            let score = (min_dist[i] as f64) * weights[i];
+            if score > best_score {
+                best_score = score;
+                best_next = i;
+            }
+        }
+        selected[best_next] = true;
+        kept_old_ids.push(best_next);
         if kept_old_ids.len() == budget {
             break;
         }
         let newest_vars: Vec<[[u8; 3]; 16]> = orientations
             .iter()
-            .map(|&(fx, fy, _)| flip_sig_4x4(&sigs[newest], fx, fy))
+            .map(|&(fx, fy, _)| flip_sig_4x4(&sigs[best_next], fx, fy))
             .collect();
-        let mut best_next = 0usize;
-        let mut best_score = -1.0_f64;
         for i in 0..n {
             if selected[i] {
                 continue;
@@ -1343,13 +1565,7 @@ fn dedup_and_fit_tiles(
                 }
             }
             min_dist[i] = d;
-            let score = (d as f64) * weights[i];
-            if score > best_score {
-                best_score = score;
-                best_next = i;
-            }
         }
-        newest = best_next;
     }
 
     let mut old_to_new: Vec<Option<usize>> = vec![None; n];
@@ -1451,10 +1667,10 @@ mod tests {
             filter: ImageScaleFilter::PixelArt,
             dither: false,
             flip_dedup: true,
-            last_summary: None,
+            ..Default::default()
         };
         let imported =
-            import_overworld_image(&png, &form, &base_pal, &[], &layer2, 0, 4, 4).unwrap();
+            import_overworld_image(&png, &form, &base_pal, &[], &layer2, 0, 4, 4, None).unwrap();
         assert_eq!(imported.unique_tiles, 1);
         assert_eq!(imported.flip_reused_tiles, 1);
         assert_eq!(imported.merged_tiles, 0);
@@ -1514,10 +1730,10 @@ mod tests {
             filter: ImageScaleFilter::PixelArt,
             dither: false,
             flip_dedup: false,
-            last_summary: None,
+            ..Default::default()
         };
         let imported =
-            import_overworld_image(&png, &form, &base_pal, &[], &layer2, 0, 0, 0).unwrap();
+            import_overworld_image(&png, &form, &base_pal, &[], &layer2, 0, 0, 0, None).unwrap();
         assert_eq!(imported.unique_tiles, 127);
         assert!(imported.merged_tiles > 0);
         assert_eq!(imported.tile_budget, 127);
@@ -1555,7 +1771,7 @@ mod tests {
             filter: ImageScaleFilter::PixelArt,
             dither: false,
             flip_dedup: true,
-            last_summary: None,
+            ..Default::default()
         };
         let imported = import_overworld_image(
             &png,
@@ -1566,6 +1782,7 @@ mod tests {
             0,
             4,
             4,
+            None,
         )
         .unwrap();
         // Fully transparent left tile (4,4) must be skipped; only (5,4) is updated.
@@ -1574,5 +1791,69 @@ mod tests {
         assert_eq!(imported.tile_updates[0].0, 5);
         assert_eq!(imported.tile_updates[0].1, 4);
         assert_eq!(imported.tile_updates[0].2 & 0x03ff, 0x80);
+    }
+
+    #[test]
+    fn flood_fill_outer_bg_preserves_enclosed_interior_white_and_locks_marquee() {
+        // 24x24: white outer border, solid red hollow square at 8..16, enclosed white 4x4 at 10..14.
+        let mut rgba = vec![[255u8, 255, 255, 255]; 24 * 24];
+        for y in 6..18 {
+            for x in 6..18 {
+                if !(10..14).contains(&x) || !(10..14).contains(&y) {
+                    rgba[y * 24 + x] = [206, 17, 65, 255];
+                }
+            }
+        }
+        flood_fill_outer_background(&mut rgba, 24, 24, 24);
+        assert_eq!(rgba[0][3], 0); // outer corner keyed out
+        assert_eq!(rgba[12 * 24 + 12], [255, 255, 255, 255]); // enclosed white preserved!
+        assert_eq!(rgba[7 * 24 + 7][3], 255); // red border preserved
+
+        // Verify protected tile inside marquee is locked when budget is tight (budget = 2).
+        let mut raw_tiles = Vec::new();
+        let mut protected = Vec::new();
+        for _ in 0..10 {
+            raw_tiles.push(([1u8; 64], 4));
+            protected.push(false);
+        }
+        // One high-contrast unprotected distractor
+        let mut distractor = [1u8; 64];
+        for i in 0..32 {
+            distractor[i] = 7;
+        }
+        raw_tiles.push((distractor, 4));
+        protected.push(false);
+        // One subtle unique protected hero tile (1 pixel different from [1; 64])
+        let mut hero = [1u8; 64];
+        hero[0] = 2;
+        raw_tiles.push((hero, 4));
+        protected.push(true);
+
+        let mut pal = Palette {
+            colors: vec![Bgr555(0); 256],
+        };
+        pal.colors[4 * 16 + 1] = Bgr555::from_rgb8(Rgb8 {
+            red: 10,
+            green: 10,
+            blue: 10,
+        });
+        pal.colors[4 * 16 + 2] = Bgr555::from_rgb8(Rgb8 {
+            red: 18,
+            green: 10,
+            blue: 10,
+        });
+        pal.colors[4 * 16 + 7] = Bgr555::from_rgb8(Rgb8 {
+            red: 255,
+            green: 255,
+            blue: 255,
+        });
+
+        let (kept, _, _, merged) = dedup_and_fit_tiles(&raw_tiles, &protected, &pal, 1, 2, false);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(merged, 1);
+        assert!(
+            kept.contains(&hero),
+            "protected hero tile must never be evicted"
+        );
     }
 }

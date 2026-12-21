@@ -28,6 +28,7 @@ tempfile = "3"
 directories = "6"
 fs2 = "0.4"
 png = "0.17"
+jpeg-decoder = { version = "0.3", default-features = false }
 cpal = "0.15"
 
 [target.'cfg(windows)'.dependencies]

@@ -1901,6 +1901,7 @@ dependencies = [
  "eframe",
  "flate2",
  "fs2",
+ "jpeg-decoder",
  "lm-app",
  "lm-graphics",
  "lm-level",
