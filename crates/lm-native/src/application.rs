@@ -1006,6 +1006,20 @@ impl NativeApplication {
             self.app.status = "Committing staged level before saving ROM".into();
             return true;
         }
+        let save_staged_overworld = command_saves_staged_overworld(
+            &command,
+            self.rom_overworld_editor.has_staged_recovery_edits(),
+        );
+        if save_staged_overworld
+            && self
+                .rom_overworld_editor
+                .request_save_prompt_transition(command.clone())
+        {
+            self.rom_overworld_editor
+                .auto_confirm_pending_transition_save();
+            self.app.status = "Committing staged overworld before saving ROM".into();
+            return true;
+        }
         if matches!(command, Command::Save) {
             if self.ips_sibling_save_authorized {
                 self.ips_sibling_save_authorized = false;
@@ -1052,7 +1066,11 @@ impl NativeApplication {
                 // The generic Overworld mode has no central canvas of its own. Open the
                 // native editor immediately so the primary Editors > Overworld action
                 // displays the playable map instead of leaving users at the placeholder.
-                if opens_native_overworld && !self.rom_overworld_editor.is_open() {
+                if opens_native_overworld
+                    && !self.rom_overworld_editor.is_open()
+                    && (self.app.profiled_controller_snapshot().is_ok()
+                        || RomOverworldEditor::handles(&self.app))
+                {
                     self.rom_overworld_editor.open(&self.app);
                 }
                 true
@@ -2526,6 +2544,10 @@ fn command_saves_staged_level(command: &Command, has_staged_level: bool) -> bool
     has_staged_level && matches!(command, Command::Save | Command::SaveAs)
 }
 
+fn command_saves_staged_overworld(command: &Command, has_staged_overworld: bool) -> bool {
+    has_staged_overworld && matches!(command, Command::Save | Command::SaveAs)
+}
+
 fn command_leaves_staged_level(app: &lm_app::AppState, command: &Command) -> bool {
     let lm_app::EditorMode::Level(current) = app.mode else {
         return false;
@@ -2558,6 +2580,7 @@ fn command_leaves_staged_overworld(app: &lm_app::AppState, command: &Command) ->
             | Command::Close
             | Command::Quit
             | Command::SelectLevel(_)
+            | Command::NavigateLevel(_)
             | Command::ShowMap16
             | Command::ShowGraphics(_)
             | Command::ShowPalette(_)
@@ -3912,6 +3935,21 @@ mod tests {
         assert!(!command_saves_staged_level(&Command::Save, false));
         assert!(!command_saves_staged_level(&Command::SaveAs, false));
         assert!(!command_saves_staged_level(&Command::Reload, true));
+    }
+
+    #[test]
+    fn explicit_rom_save_commits_staged_overworld_before_persistence() {
+        assert!(command_saves_staged_overworld(&Command::Save, true));
+        assert!(command_saves_staged_overworld(&Command::SaveAs, true));
+        assert!(!command_saves_staged_overworld(&Command::Save, false));
+        assert!(!command_saves_staged_overworld(&Command::SaveAs, false));
+        assert!(!command_saves_staged_overworld(&Command::Reload, true));
+        let mut app = lm_app::AppState::default();
+        app.mode = EditorMode::Overworld;
+        assert!(command_leaves_staged_overworld(
+            &app,
+            &Command::NavigateLevel(lm_app::LevelNavigationDirection::Forward)
+        ));
     }
 
     #[test]

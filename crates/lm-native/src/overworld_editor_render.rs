@@ -259,6 +259,35 @@ fn attribute_animation_records(
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ComposedOverworldRenderOptions {
+    pub(crate) show_layer1: bool,
+    pub(crate) show_layer2: bool,
+    pub(crate) show_event_tiles: bool,
+    pub(crate) submap: usize,
+    pub(crate) animation_substeps: Option<usize>,
+}
+
+impl Default for ComposedOverworldRenderOptions {
+    fn default() -> Self {
+        Self {
+            show_layer1: true,
+            show_layer2: true,
+            show_event_tiles: false,
+            submap: 0,
+            animation_substeps: None,
+        }
+    }
+}
+
+impl ComposedOverworldRenderOptions {
+    pub(crate) const fn bits(self) -> usize {
+        (self.show_layer1 as usize)
+            | ((self.show_layer2 as usize) << 1)
+            | ((self.show_event_tiles as usize) << 2)
+    }
+}
+
 pub(crate) fn render_layer_texture(
     context: &egui::Context,
     layer: &lm_overworld::OverworldLayer,
@@ -267,8 +296,10 @@ pub(crate) fn render_layer_texture(
     palette: &lm_graphics::Palette,
     assets: &OverworldAssets,
     state: lm_app::EmulatorRuntimeState,
+    options: ComposedOverworldRenderOptions,
 ) -> Result<egui::TextureHandle, String> {
-    let composed = render_composed_layer_canvas(layer, layer1, layer1_map16, palette, assets)?;
+    let composed =
+        render_composed_layer_canvas(layer, layer1, layer1_map16, palette, assets, options)?;
     // SMW displays maps in a 224x160 playfield at (16, 40), surrounded by Layer 3/HUD.
     // Materialize that authentic game viewport here so the primary editor canvas has the same
     // geometry as the player's view instead of exposing the raw 512x512 submap sheet.
@@ -297,22 +328,25 @@ pub(crate) fn render_layer_texture(
     texture_from_canvas(context, "native-main-overworld-composed", &frame)
 }
 
-pub(crate) fn render_full_main_overworld_texture(
+pub(crate) fn render_full_plane_overworld_texture(
     context: &egui::Context,
     layer: &lm_overworld::OverworldLayer,
     layer1: &lm_overworld::OverworldLayer,
     layer1_map16: &lm_level::Map16SetFile,
     palette: &lm_graphics::Palette,
     assets: &OverworldAssets,
+    plane_x: usize,
+    options: ComposedOverworldRenderOptions,
 ) -> Result<egui::TextureHandle, String> {
-    let composed = render_composed_layer_canvas(layer, layer1, layer1_map16, palette, assets)?;
+    let composed =
+        render_composed_layer_canvas(layer, layer1, layer1_map16, palette, assets, options)?;
     let mut pixels = Vec::with_capacity(512 * 512);
     for y in 0..512 {
         for x in 0..512 {
             pixels.push(
                 composed
-                    .get(x, y)
-                    .ok_or("main overworld plane is incomplete")?,
+                    .get(plane_x + x, y)
+                    .ok_or("overworld plane is incomplete")?,
             );
         }
     }
@@ -321,21 +355,25 @@ pub(crate) fn render_full_main_overworld_texture(
     texture_from_canvas(context, "native-main-overworld-full", &plane)
 }
 
-fn render_composed_layer_canvas(
+pub(crate) fn render_raw_layer2_texture(
+    context: &egui::Context,
     layer: &lm_overworld::OverworldLayer,
-    layer1: &lm_overworld::OverworldLayer,
-    layer1_map16: &lm_level::Map16SetFile,
     palette: &lm_graphics::Palette,
     assets: &OverworldAssets,
-) -> Result<lm_render::Canvas, String> {
-    let background =
-        lm_render::render_smw_overworld_layer2_tilemap(layer, &assets.graphics, palette)
-            .map_err(|error| error.to_string())?;
+) -> Result<egui::TextureHandle, String> {
+    let canvas = lm_render::render_smw_overworld_layer2_tilemap(layer, &assets.graphics, palette)
+        .map_err(|error| error.to_string())?;
+    texture_from_canvas(context, "native-main-overworld-raw-layer2", &canvas)
+}
+
+pub(crate) fn normalized_overworld_layer1_map16(
+    layer1_map16: &lm_level::Map16SetFile,
+    graphics: &GraphicsInterchangeFile,
+) -> Result<lm_level::Map16SetFile, String> {
     // Map16 definition 0 is the transparent Layer-1 cell. Its vanilla subtiles refer to the
     // game's separate blank character-base region, which is not part of the portable GFX table.
     // Normalize only definition 0: $122 is also used by real overworld geometry elsewhere.
-    let blank_tile = assets
-        .graphics
+    let blank_tile = graphics
         .graphics
         .tiles
         .iter()
@@ -359,37 +397,82 @@ fn render_composed_layer_canvas(
             subtile.0 = (subtile.0 & !0x03ff) | blank_tile;
         }
     }
-    // The pristine Layer-1 table also retains the event-reveal staging cells. They are not part
-    // of the zero-event-state map shown in game, but remain intact in the editable workspace.
+    Ok(rendered_map16)
+}
+
+fn render_composed_layer_canvas(
+    layer: &lm_overworld::OverworldLayer,
+    layer1: &lm_overworld::OverworldLayer,
+    layer1_map16: &lm_level::Map16SetFile,
+    palette: &lm_graphics::Palette,
+    assets: &OverworldAssets,
+    options: ComposedOverworldRenderOptions,
+) -> Result<lm_render::Canvas, String> {
+    let mut animated_graphics;
+    let mut animated_palette;
+    let (graphics_ref, palette_ref) = if let Some(substeps) = options.animation_substeps {
+        animated_graphics = assets.graphics.clone();
+        animated_palette = palette.clone();
+        let _ = apply_builtin_overworld_animation(
+            &mut animated_graphics.graphics.tiles,
+            &assets.built_in_animation_addresses,
+            substeps,
+        );
+        let map_options = assets.animation_options[options.submap.min(6)];
+        let _ = apply_builtin_overworld_palette_animation(
+            &mut animated_palette,
+            assets.built_in_level_dot_palette.as_ref(),
+            assets.built_in_lightning.as_ref(),
+            map_options,
+            substeps,
+        );
+        (&animated_graphics, &animated_palette)
+    } else {
+        (&assets.graphics, palette)
+    };
+    let backdrop = palette_ref.colors.first().copied().map_or(
+        lm_render::Rgba {
+            red: 0,
+            green: 0,
+            blue: 0,
+            alpha: 255,
+        },
+        |color| {
+            let rgb = color.to_rgb8();
+            lm_render::Rgba {
+                red: rgb.red,
+                green: rgb.green,
+                blue: rgb.blue,
+                alpha: 255,
+            }
+        },
+    );
+    let rendered_map16 = if options.show_layer1 {
+        normalized_overworld_layer1_map16(layer1_map16, graphics_ref)?
+    } else {
+        layer1_map16.clone()
+    };
+    // The pristine Layer-1 table also retains the event-reveal staging cells. They are not
+    // part of the zero-event-state map shown in game unless the user toggles them visible.
     let mut visible_layer1 = layer1.clone();
-    for tile in &mut visible_layer1.tiles {
-        if (0x97..=0xbb).contains(tile) {
-            *tile = 0;
-        }
-    }
-    let foreground = lm_render::render_portable_overworld_layer(
-        1,
-        &visible_layer1,
-        &rendered_map16,
-        &assets.graphics,
-        palette,
-    )
-    .map_err(|error| error.to_string())?;
-    let mut pixels = background.pixels().to_vec();
-    for y in 0..foreground.height() {
-        for x in 0..foreground.width() {
-            if let Some(pixel) = foreground.get(x, y)
-                && pixel.alpha != 0
-            {
-                let destination_x = x;
-                if destination_x < background.width() && y < background.height() {
-                    pixels[y * background.width() + destination_x] = pixel;
-                }
+    if options.show_layer1 && !options.show_event_tiles {
+        for tile in &mut visible_layer1.tiles {
+            if (0x97..=0xbb).contains(tile) {
+                *tile = 0;
             }
         }
     }
-    lm_render::Canvas::from_pixels(background.width(), background.height(), pixels)
-        .map_err(|error| error.to_string())
+    lm_render::render_smw_overworld_composed(
+        layer,
+        &visible_layer1,
+        &rendered_map16,
+        graphics_ref,
+        palette_ref,
+        backdrop,
+        options.show_layer1,
+        options.show_layer2,
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub(crate) fn render_layer2_graphics_texture(

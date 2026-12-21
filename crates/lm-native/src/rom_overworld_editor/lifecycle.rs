@@ -63,13 +63,19 @@ impl RomOverworldEditor {
                 .and_then(decode_main_layer2_workspace)
             {
                 Ok(workspace) => {
+                    let (start, end) = default_main_search_range(workspace.image.logical_len());
                     self.main_layer2_workspace = Some(workspace);
-                    self.search_start.clear();
-                    self.search_end.clear();
+                    self.search_start = start;
+                    self.search_end = end;
                     self.layer = 1;
                     self.x = 0;
                     self.y = 0;
                     self.paint_anchor = None;
+                    self.brush_undo_captured = false;
+                    self.tile_selection = None;
+                    self.tile_clipboard = None;
+                    self.dragging_player_start = None;
+                    self.animation_preview_paused = true;
                     self.map16_page = 0;
                     self.main_path = Default::default();
                     self.load_main_path_link();
@@ -87,6 +93,7 @@ impl RomOverworldEditor {
     pub(crate) fn request_close(&mut self, application: bool) -> bool {
         if self.manifest_loader.is_running()
             || self.loader.is_running()
+            || self.image_loader.is_running()
             || self.transfer_loader.is_running()
             || self.transfer_persistence.is_running()
         {
@@ -97,17 +104,7 @@ impl RomOverworldEditor {
             self.pending_open = None;
             return true;
         }
-        let modified = self.workspace.as_ref().is_some_and(|workspace| {
-            workspace.controller.is_modified()
-                || workspace.native_sprites.is_modified()
-                || workspace.assets.animation_options != workspace.baseline_animation_options
-        }) || self
-            .main_layer2_workspace
-            .as_ref()
-            .is_some_and(|workspace| {
-                workspace.controller.is_modified() || workspace.paths != workspace.original_paths
-            });
-        if !modified {
+        if !self.has_staged_changes() {
             self.clear();
             return true;
         }
@@ -297,10 +294,22 @@ impl RomOverworldEditor {
         self.pending_close = None;
         self.transfer_kind = None;
         self.paint_anchor = None;
+        self.brush_undo_captured = false;
+        self.hover_cell = None;
+        self.tile_selection = None;
+        self.tile_clipboard = None;
+        self.dragging_player_start = None;
+        self.pending_subeditor = None;
+        self.image_import.last_summary = None;
+        self.image_loader = crate::document_loader::DocumentLoader::default();
+        self.auto_confirm_editor_transition_save = false;
         self.texture = None;
+        self.raw_texture = None;
+        self.raw_rendered_key = None;
         self.map16_texture = None;
         self.direct_tile_texture = None;
         self.direct_tile_rendered_palette = None;
+        self.direct_tile_rendered_map = None;
         self.invalidate();
     }
 
@@ -308,6 +317,70 @@ impl RomOverworldEditor {
         let pending_transition = self.editor_transition_after_save.take();
         self.clear();
         self.editor_transition_after_save = pending_transition;
+    }
+
+    pub(crate) fn commit_succeeded_and_refresh(&mut self, app: &AppState) {
+        let leaves_overworld = self
+            .editor_transition_after_save
+            .as_ref()
+            .is_some_and(|pending| {
+                !matches!(
+                    pending.transition,
+                    lm_app::Command::Save | lm_app::Command::SaveAs
+                )
+            });
+        if leaves_overworld || self.main_layer2_workspace.is_none() {
+            self.commit_succeeded();
+            return;
+        }
+        let pending_transition = self.editor_transition_after_save.take();
+        let saved_start = self.search_start.clone();
+        let saved_end = self.search_end.clone();
+        let saved_path_index = self.main_path.index;
+        match app
+            .controller_snapshot()
+            .map_err(|error| error.to_string())
+            .and_then(decode_main_layer2_workspace)
+        {
+            Ok(workspace) => {
+                let logical_len = workspace.image.logical_len();
+                let (default_start, default_end) = default_main_search_range(logical_len);
+                let preserved_range =
+                    crate::rom_allocation::parse_search_range(&saved_start, &saved_end).ok();
+                if let Some(range) = preserved_range
+                    && range.end >= logical_len
+                {
+                    self.search_start = saved_start;
+                    self.search_end = saved_end;
+                } else {
+                    self.search_start = default_start;
+                    self.search_end = default_end;
+                }
+                let max_path = workspace.paths.links.len().saturating_sub(1);
+                self.main_layer2_workspace = Some(workspace);
+                self.main_path.index = saved_path_index.min(max_path);
+                self.main_path.loaded = None;
+                self.load_main_path_link();
+                self.paint_anchor = None;
+                self.brush_undo_captured = false;
+                self.hover_cell = None;
+                self.auto_confirm_editor_transition_save = false;
+                self.editor_transition_after_save = pending_transition;
+                self.invalidate();
+            }
+            Err(_) => {
+                self.clear();
+                self.editor_transition_after_save = pending_transition;
+            }
+        }
+    }
+}
+
+pub(super) fn default_main_search_range(logical_len: usize) -> (String, String) {
+    if logical_len <= 0x80_000 {
+        ("80000".into(), "100000".into())
+    } else {
+        ("80000".into(), format!("{logical_len:X}"))
     }
 }
 
@@ -326,6 +399,19 @@ fn decode_main_layer2_workspace(
         .load_overworld_path_links_detected(lm_profile::smw_us_v1_overworld_path_patch_locator())
         .map_err(|error| format!("could not load gameplay route links: {error}"))?
         .table;
+    let player_starts = project
+        .load_overworld_player_starts(lm_profile::smw_us_v1_overworld_player_start_layout())
+        .ok();
+    let warps = project
+        .load_overworld_warp_links_detected(lm_profile::smw_us_v1_overworld_warp_patch_locator())
+        .ok()
+        .map(|loaded| loaded.table);
+    let event_numbers = project
+        .load_overworld_event_number_map_detected(
+            lm_profile::smw_us_v1_overworld_event_number_map_locator(),
+        )
+        .ok()
+        .map(|loaded| loaded.map);
     let mut map16_snapshot = snapshot.clone();
     map16_snapshot.mode = lm_app::EditorMode::Map16;
     let map16 =
@@ -334,6 +420,7 @@ fn decode_main_layer2_workspace(
     let native_sprite_graphics_cache =
         load_native_sprite_graphics_cache(&project, graphics_layout)?;
     let tiles = load_vanilla_yoshi_island_bg_vram(&project, graphics_layout)?;
+    let baseline_gfx1c1d = tiles.iter().take(512).cloned().collect();
     let palette = load_vanilla_overworld_palette(&image, 1)?;
     let (layer1, layer1_map16) = load_vanilla_overworld_layer1(&image)?;
     let (gfx32, gfx33) =
@@ -343,11 +430,28 @@ fn decode_main_layer2_workspace(
         controller,
         original_paths: paths.clone(),
         paths,
+        paths_revision: 0,
+        baseline_player_starts: player_starts.clone(),
+        player_starts,
+        player_starts_revision: 0,
+        warps,
+        event_numbers,
         palette,
+        palette_overrides: std::array::from_fn(|_| None),
+        palette_revision: 0,
         baseline_layer1: layer1.clone(),
         layer1,
         layer1_revision: 0,
+        baseline_layer1_map16: layer1_map16.clone(),
         layer1_map16,
+        layer1_map16_revision: 0,
+        baseline_gfx1c1d,
+        gfx1c_override: None,
+        gfx1d_override: None,
+        gfx1e_override: None,
+        gfx_revision: 0,
+        undo_stack: Vec::new(),
+        redo_stack: Vec::new(),
         assets: crate::overworld_editor_render::OverworldAssets {
             map16: Map16SetFile {
                 set: map16.set().clone(),
@@ -501,6 +605,45 @@ pub(super) fn load_vanilla_overworld_palette(
     copy_rows(LAYER3_OFFSET, 8, 8, 2)?;
     colors[0] = lm_graphics::Bgr555(0x01fe);
     Ok(lm_graphics::Palette { colors })
+}
+
+pub(super) fn save_vanilla_overworld_palette(
+    rom: &mut RomImage,
+    submap: usize,
+    palette: &lm_graphics::Palette,
+) -> Result<(), String> {
+    const AREA_SELECT: [usize; 7] = [1, 0, 3, 4, 3, 5, 2];
+    const AREA_OFFSET: usize = 0x00_33d8;
+    const OBJECT_OFFSET: usize = 0x00_3528;
+    const SPRITE_OFFSET: usize = 0x00_357c;
+    const LAYER3_OFFSET: usize = 0x00_35ec;
+    let area = *AREA_SELECT
+        .get(submap)
+        .ok_or("overworld submap palette index is out of range")?;
+    let mut write_rows = |destination: usize,
+                          source_index: usize,
+                          width: usize,
+                          rows: usize|
+     -> Result<(), String> {
+        let mut bytes = Vec::with_capacity(width * rows * 2);
+        for row in 0..rows {
+            for column in 0..width {
+                let color = palette
+                    .colors
+                    .get(source_index + row * 16 + column)
+                    .copied()
+                    .ok_or("overworld palette is truncated")?;
+                bytes.extend_from_slice(&color.0.to_le_bytes());
+            }
+        }
+        rom.write(destination, &bytes)
+            .map_err(|error| error.to_string())
+    };
+    write_rows(AREA_OFFSET + area * 28 * 2, 65, 7, 4)?;
+    write_rows(OBJECT_OFFSET, 41, 7, 6)?;
+    write_rows(SPRITE_OFFSET, 129, 7, 8)?;
+    write_rows(LAYER3_OFFSET, 8, 8, 2)?;
+    Ok(())
 }
 
 fn parse_slot(value: &str) -> Result<u16, String> {
@@ -1480,6 +1623,612 @@ mod tests {
             combined.take_editor_transition_after_save(app.project_revision()),
             Some(transition)
         );
+    }
+
+    #[test]
+    fn main_overworld_defaults_allocation_and_keeps_layer1_only_commit_open() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("artifacts/vanilla-production/sysLMRestore/smwOrig.smc");
+        let mut app = lm_app::AppState::default();
+        app.load_rom(fs::read(fixture).unwrap()).unwrap();
+        app.dispatch(lm_app::Command::ShowOverworld).unwrap();
+        let mut editor = super::RomOverworldEditor::default();
+        editor.open(&app);
+        assert_eq!(editor.search_start, "80000");
+        assert_eq!(editor.search_end, "100000");
+
+        // Reject Layer 1 tile >= 0x100 immediately without mutating state.
+        editor.apply(lm_app::OverworldControllerEdit::SetLayerTile {
+            layer: lm_app::OverworldLayerId::Layer1,
+            x: 4,
+            y: 4,
+            tile: 0x100,
+        });
+        assert!(!editor.has_staged_changes());
+        assert!(editor.error.is_some());
+        editor.error = None;
+
+        // Valid Layer 1 edit triggers close guard and does not require allocation bounds.
+        let original = editor
+            .main_layer2_workspace
+            .as_ref()
+            .unwrap()
+            .layer1
+            .tile(4, 4)
+            .unwrap();
+        let replacement = if original == 1 { 2 } else { 1 };
+        editor.apply(lm_app::OverworldControllerEdit::SetLayerTile {
+            layer: lm_app::OverworldLayerId::Layer1,
+            x: 4,
+            y: 4,
+            tile: replacement,
+        });
+        assert!(!editor.request_close(false));
+        assert!(editor.is_open());
+        editor.pending_close = None;
+
+        // Fill/Replace work on 64x32 Layer 1 and undo/redo restores state & updates recovery gen.
+        let gen1 = editor.staged_recovery_generation(&app).unwrap();
+        editor.layer = 0;
+        editor.active_tile = format!("{:04X}", replacement ^ 1);
+        editor.fill_at((4, 4));
+        let gen2 = editor.staged_recovery_generation(&app).unwrap();
+        assert_ne!(gen1, gen2);
+        editor.undo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .layer1
+                .tile(4, 4)
+                .unwrap(),
+            replacement
+        );
+
+        // Layer-1-only commit works with empty allocation bounds and keeps editor open.
+        editor.search_start.clear();
+        editor.search_end.clear();
+        editor.composed_map = 2;
+        let commit = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(commit).unwrap();
+        editor.commit_succeeded_and_refresh(&app);
+        assert!(editor.is_open());
+        assert!(!editor.has_staged_changes());
+        assert_eq!(editor.composed_map, 2);
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .layer1
+                .tile(4, 4)
+                .unwrap(),
+            replacement
+        );
+    }
+
+    #[test]
+    fn main_overworld_layer2_commit_auto_expands_pristine_rom_and_groups_brush_undo() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("artifacts/vanilla-production/sysLMRestore/smwOrig.smc");
+        let mut app = lm_app::AppState::default();
+        app.load_rom(fs::read(fixture).unwrap()).unwrap();
+        assert_eq!(app.project().unwrap().rom.logical_len(), 0x80_000);
+        app.dispatch(lm_app::Command::ShowOverworld).unwrap();
+        let mut editor = super::RomOverworldEditor::default();
+        editor.open(&app);
+
+        let before0 = editor
+            .main_layer2_workspace
+            .as_ref()
+            .unwrap()
+            .controller
+            .layer()
+            .tile(10, 10)
+            .unwrap();
+        let before1 = editor
+            .main_layer2_workspace
+            .as_ref()
+            .unwrap()
+            .controller
+            .layer()
+            .tile(11, 10)
+            .unwrap();
+        let painted = before0 ^ 1;
+        editor.layer = 1;
+        editor.active_tile = format!("{painted:04X}");
+        editor.paint_to((10, 10));
+        editor.paint_to((11, 10));
+        editor.paint_anchor = None;
+        editor.brush_undo_captured = false;
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .undo_stack
+                .len(),
+            1
+        );
+        editor.undo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .controller
+                .layer()
+                .tile(10, 10)
+                .unwrap(),
+            before0
+        );
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .controller
+                .layer()
+                .tile(11, 10)
+                .unwrap(),
+            before1
+        );
+        editor.redo_main_overworld();
+
+        // Auto-confirm transition for File -> Save emits the commit immediately.
+        assert!(editor.request_save_prompt_transition(lm_app::Command::Save));
+        editor.auto_confirm_pending_transition_save();
+        let commit = editor
+            .show_editor_transition_confirmation(
+                &eframe::egui::Context::default(),
+                app.project_revision(),
+                None,
+            )
+            .expect("auto-confirm must emit commit");
+        app.dispatch(commit).unwrap();
+        assert_eq!(app.project().unwrap().rom.logical_len(), 0x10_0000);
+        editor.commit_succeeded_and_refresh(&app);
+        assert!(editor.is_open());
+        assert_eq!(
+            editor.take_editor_transition_after_save(app.project_revision()),
+            Some(lm_app::Command::Save)
+        );
+    }
+
+    #[test]
+    fn default_main_search_range_covers_pristine_and_expanded_roms() {
+        assert_eq!(
+            super::default_main_search_range(0x80_000),
+            ("80000".into(), "100000".into())
+        );
+        assert_eq!(
+            super::default_main_search_range(0x10_0000),
+            ("80000".into(), "100000".into())
+        );
+        assert_eq!(
+            super::default_main_search_range(0x20_0000),
+            ("80000".into(), "200000".into())
+        );
+    }
+
+    #[test]
+    fn synthetic_main_overworld_edit_undo_fill_validation_and_commit() {
+        let mut bytes = vec![0xff_u8; 0x80_000];
+        bytes[0x7fc0..0x7fd5].copy_from_slice(b"SUPER MARIOWORLD     ");
+        bytes[0x7fd5] = 0x20; // LoROM
+        bytes[0x7fd6] = 0x02; // ROM + RAM + Battery
+        bytes[0x7fd7] = 0x09; // 512 KiB
+        bytes[0x7fd8] = 0x01; // 2 KiB SRAM
+        bytes[0x7fd9] = 1; // North America
+        bytes[0x7fda] = 0x01; // Nintendo
+        bytes[0x7fdb] = 0; // Revision 0
+        // Pristine Layer 2 split pointers ($04:A533 -> PC 0x22533, $04:C02B -> PC 0x2402B).
+        bytes[lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD
+            ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD + 2]
+            .copy_from_slice(&0xa533_u16.to_le_bytes());
+        bytes[lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK] = 0x04;
+        bytes[lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD
+            ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD + 2]
+            .copy_from_slice(&0xc02b_u16.to_le_bytes());
+        // 64 * 128 = 8192 (0x2000) zero bytes in sized RLE (0xFF = repeat 128, 0x00 = byte).
+        for i in 0..64 {
+            bytes[0x22533 + i * 2] = 0xff;
+            bytes[0x22533 + i * 2 + 1] = 0x00;
+            bytes[0x2402b + i * 2] = 0xff;
+            bytes[0x2402b + i * 2 + 1] = 0x00;
+        }
+        // Clear Layer 1 tilemap area.
+        bytes[0x06_77df..0x06_77df + 0x800].fill(0);
+        let checksum = lm_rom::compute_snes_checksum(&bytes, 0x7fdc).unwrap();
+        bytes[0x7fdc..0x7fe0].copy_from_slice(&checksum.encoded());
+
+        let mut app = lm_app::AppState::default();
+        app.load_rom(bytes).unwrap();
+        app.dispatch(lm_app::Command::ShowOverworld).unwrap();
+        let snapshot = app.controller_snapshot().unwrap();
+        let image = RomImage::from_bytes(snapshot.rom_bytes.clone()).unwrap();
+        let controller = lm_app::SmwMainOverworldLayer2Controller::decode(&snapshot).unwrap();
+        let layer1 = lm_overworld::OverworldLayer::new(64, 32, vec![0_u16; 64 * 32]).unwrap();
+        let empty_paths = lm_overworld::OverworldPathLinkTable { links: Vec::new() };
+        let blank_tile = IndexedTile::new([0; IndexedTile::PIXEL_COUNT]);
+        let page = lm_level::Map16Page::new(vec![lm_level::Map16Tile::default(); 256]).unwrap();
+        let workspace = super::MainLayer2Workspace {
+            image,
+            controller,
+            original_paths: empty_paths.clone(),
+            paths: empty_paths,
+            paths_revision: 0,
+            baseline_player_starts: None,
+            player_starts: None,
+            player_starts_revision: 0,
+            warps: None,
+            event_numbers: None,
+            palette: lm_graphics::Palette {
+                colors: vec![lm_graphics::Bgr555(0); 256],
+            },
+            palette_overrides: std::array::from_fn(|_| None),
+            palette_revision: 0,
+            baseline_layer1: layer1.clone(),
+            layer1,
+            layer1_revision: 0,
+            baseline_layer1_map16: lm_level::Map16SetFile {
+                set: lm_level::Map16Set {
+                    pages: vec![page.clone()],
+                },
+            },
+            layer1_map16: lm_level::Map16SetFile {
+                set: lm_level::Map16Set { pages: vec![page] },
+            },
+            layer1_map16_revision: 0,
+            baseline_gfx1c1d: vec![blank_tile.clone(); 512],
+            gfx1c_override: None,
+            gfx1d_override: None,
+            gfx1e_override: None,
+            gfx_revision: 0,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            assets: crate::overworld_editor_render::OverworldAssets {
+                map16: lm_level::Map16SetFile {
+                    set: lm_level::Map16Set { pages: Vec::new() },
+                },
+                graphics: lm_graphics::GraphicsInterchangeFile {
+                    source_slot: 0x1c,
+                    graphics: lm_graphics::GraphicsFile4bpp {
+                        tiles: vec![blank_tile],
+                    },
+                },
+                native_sprite_graphics_cache: Vec::new(),
+                external_sprite_assets: lm_graphics::ExternalSpriteAssets::default(),
+                gfx32: Vec::new(),
+                gfx33: Vec::new(),
+                built_in_animation_addresses: Vec::new(),
+                built_in_level_dot_palette: None,
+                built_in_lightning: None,
+                animation_options:
+                    crate::overworld_editor_render::vanilla_overworld_animation_options(),
+                animation_options_runtime_installed: false,
+                animation_options_layout_supported: true,
+                animation_lightning_unused_low_bit: true,
+                global_animation: None,
+            },
+        };
+        let mut editor = super::RomOverworldEditor::default();
+        editor.main_layer2_workspace = Some(workspace);
+
+        // 1. Reject Layer 1 tile >= 0x100 immediately.
+        editor.apply(lm_app::OverworldControllerEdit::SetLayerTile {
+            layer: lm_app::OverworldLayerId::Layer1,
+            x: 2,
+            y: 3,
+            tile: 0x100,
+        });
+        assert!(!editor.has_staged_changes());
+        assert!(editor.error.take().is_some());
+
+        // 2. Valid Layer 1 edit blocks silent close and supports empty-range commit.
+        editor.apply(lm_app::OverworldControllerEdit::SetLayerTile {
+            layer: lm_app::OverworldLayerId::Layer1,
+            x: 38,
+            y: 10,
+            tile: 0x56,
+        });
+        assert!(!editor.request_close(false));
+        assert!(editor.is_open());
+        editor.pending_close = None;
+        let gen1 = editor.staged_recovery_generation(&app).unwrap();
+
+        // 3. Layer 1 64x32 fill_at and replace_matching_at work (previously used 32x32).
+        editor.layer = 0;
+        editor.active_tile = "0057".into();
+        editor.fill_at((38, 10));
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .layer1
+                .tile(38, 10)
+                .unwrap(),
+            0x57
+        );
+        editor.active_tile = "0058".into();
+        editor.replace_matching_at((38, 10));
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .layer1
+                .tile(38, 10)
+                .unwrap(),
+            0x58
+        );
+        let gen2 = editor.staged_recovery_generation(&app).unwrap();
+        assert_ne!(gen1, gen2);
+        editor.undo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .layer1
+                .tile(38, 10)
+                .unwrap(),
+            0x57
+        );
+        editor.redo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .layer1
+                .tile(38, 10)
+                .unwrap(),
+            0x58
+        );
+
+        // Layer-1-only commit works even when search_start/search_end are empty.
+        assert!(editor.search_start.is_empty() && editor.search_end.is_empty());
+        let l1_commit = editor.prepare_main_layer2_commit().unwrap();
+        assert!(matches!(
+            l1_commit,
+            lm_app::Command::CommitRomMutation { .. }
+        ));
+
+        // 4. Brush stroke groups into one undo entry and updates edit_revision.
+        let before_undo_len = editor
+            .main_layer2_workspace
+            .as_ref()
+            .unwrap()
+            .undo_stack
+            .len();
+        editor.layer = 1;
+        editor.active_tile = "002A".into();
+        editor.paint_to((10, 10));
+        editor.paint_to((11, 10));
+        editor.paint_anchor = None;
+        editor.brush_undo_captured = false;
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .undo_stack
+                .len(),
+            before_undo_len + 1
+        );
+        editor.undo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .controller
+                .layer()
+                .tile(10, 10)
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .controller
+                .layer()
+                .tile(11, 10)
+                .unwrap(),
+            0
+        );
+        editor.redo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .controller
+                .layer()
+                .tile(11, 10)
+                .unwrap(),
+            0x002a
+        );
+
+        // 5. Layer 2 commit auto-expands pristine 512 KiB ROM to 1 MiB and reopens cleanly.
+        let (start, end) = super::default_main_search_range(0x80_000);
+        editor.search_start = start;
+        editor.search_end = end;
+        assert!(editor.request_save_prompt_transition(lm_app::Command::Save));
+        editor.auto_confirm_pending_transition_save();
+        let commit = editor
+            .show_editor_transition_confirmation(
+                &eframe::egui::Context::default(),
+                app.project_revision(),
+                None,
+            )
+            .expect("auto-confirm must emit commit");
+        app.dispatch(commit).unwrap();
+        assert_eq!(app.project().unwrap().rom.logical_len(), 0x10_0000);
+        let reopened =
+            lm_profile::load_smw_us_v1_main_overworld_layer2(app.project().unwrap()).unwrap();
+        assert_eq!(reopened.layer.tile(10, 10).unwrap(), 0x002a);
+        assert_eq!(reopened.layer.tile(11, 10).unwrap(), 0x002a);
+        assert_eq!(
+            app.project()
+                .unwrap()
+                .rom
+                .read(0x06_7bdf + 10 * 16 + 6, 1)
+                .unwrap(),
+            [0x58]
+        );
+
+        // 6. Repeated Layer 2 save reclaims the previous RATS block without growing the ROM.
+        let lm_profile::SmwUsV1MainOverworldLayer2Storage::Installed(first_block) =
+            reopened.storage
+        else {
+            panic!("expected installed RATS block after first commit");
+        };
+        let second_snap = app.controller_snapshot().unwrap();
+        let second_image = RomImage::from_bytes(second_snap.rom_bytes.clone()).unwrap();
+        let second_controller =
+            lm_app::SmwMainOverworldLayer2Controller::decode(&second_snap).unwrap();
+        let ws = editor.main_layer2_workspace.as_mut().unwrap();
+        ws.image = second_image;
+        ws.controller = second_controller;
+        ws.baseline_layer1 = ws.layer1.clone();
+        // Edit Layer 1 Map16 tile 0x05, submap 0 palette color 65 (area[1], PC 0x33d8 + 28*2),
+        // and perform a Layer 2 marquee copy + flip + paste.
+        editor.layer = 1;
+        editor.tile_selection = Some(super::super::TileSelection {
+            layer: 1,
+            anchor: (10, 10),
+            current: (11, 10),
+        });
+        editor.copy_marquee_selection();
+        editor.hover_cell = Some((12, 10));
+        editor.paste_tile_clipboard();
+        editor.flip_active_or_selection(true);
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .controller
+                .layer()
+                .tile(12, 10)
+                .unwrap(),
+            0x002a ^ 0x4000
+        );
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            ws.layer1_map16.set.pages[0].tiles[5] = lm_level::Map16Tile {
+                top_left: lm_level::Subtile(0x1111),
+                top_right: lm_level::Subtile(0x2222),
+                bottom_left: lm_level::Subtile(0x3333),
+                bottom_right: lm_level::Subtile(0x4444),
+                acts_like: 0,
+            };
+            ws.layer1_map16_revision += 1;
+            let mut pal = super::super::active_main_palette(ws, 0);
+            pal.colors[65] = lm_graphics::Bgr555(0x1234);
+            ws.palette_overrides[0] = Some(pal);
+            ws.palette_revision += 1;
+        }
+        let (start2, end2) = super::default_main_search_range(0x10_0000);
+        editor.search_start = start2;
+        editor.search_end = end2;
+        let second_commit = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(second_commit).unwrap();
+        let rom = &app.project().unwrap().rom;
+        assert_eq!(rom.logical_len(), 0x10_0000);
+        let reopened2 =
+            lm_profile::load_smw_us_v1_main_overworld_layer2(app.project().unwrap()).unwrap();
+        assert_eq!(reopened2.layer.tile(12, 10).unwrap(), 0x402a);
+        let lm_profile::SmwUsV1MainOverworldLayer2Storage::Installed(second_block) =
+            reopened2.storage
+        else {
+            panic!("expected installed RATS block after second commit");
+        };
+        if second_block.header_offset != first_block.header_offset {
+            assert_eq!(
+                rom.read(first_block.header_offset, 4).unwrap(),
+                [0xff, 0xff, 0xff, 0xff]
+            );
+        }
+        // Vanilla Layer 1 Map16 tile 5 at 0x02_d000 + 5*8 in [TL, BL, TR, BR] order.
+        assert_eq!(
+            rom.read(0x02_d000 + 5 * 8, 8).unwrap(),
+            [0x11, 0x11, 0x33, 0x33, 0x22, 0x22, 0x44, 0x44]
+        );
+        // Submap 0 uses AREA_SELECT[0] = 1 -> 0x00_33d8 + 28 * 2.
+        assert_eq!(
+            rom.read(0x00_33d8 + 28 * 2, 2).unwrap(),
+            0x1234_u16.to_le_bytes()
+        );
+
+        // 7. Import PNG image -> undo/redo -> commit -> reload LZ2 GFX1C (3072 bytes = 128 3bpp tiles).
+        let third_snap = app.controller_snapshot().unwrap();
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            ws.image = RomImage::from_bytes(third_snap.rom_bytes.clone()).unwrap();
+            ws.controller = lm_app::SmwMainOverworldLayer2Controller::decode(&third_snap).unwrap();
+            ws.baseline_layer1 = ws.layer1.clone();
+            ws.baseline_layer1_map16 = ws.layer1_map16.clone();
+            ws.palette_overrides = std::array::from_fn(|_| None);
+        }
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, 8, 8);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&[255, 200, 44, 255].repeat(64))
+                .unwrap();
+        }
+        editor.image_import.mode = super::super::image_import::ImageImportMode::TileSheetOnly;
+        editor.image_import.gfx_target = super::super::image_import::ImageGfxTarget::Gfx1cOnly;
+        editor.image_import.palette_mode =
+            super::super::image_import::ImagePaletteMode::AutoSingleRow;
+        editor.import_overworld_image_bytes(&png_bytes).unwrap();
+        assert!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .gfx1c_override
+                .is_some()
+        );
+        editor.undo_main_overworld();
+        assert!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .gfx1c_override
+                .is_none()
+        );
+        editor.redo_main_overworld();
+        assert!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .gfx1c_override
+                .is_some()
+        );
+        let gfx_commit = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(gfx_commit).unwrap();
+        let reloaded_gfx1c = app
+            .project()
+            .unwrap()
+            .load_decompressed_graphics_file(0x1c, lm_profile::smw_us_v1_vanilla_graphics_layout())
+            .unwrap();
+        assert_eq!(reloaded_gfx1c.len(), 0x0c00);
+        assert!(reloaded_gfx1c[24..48].iter().any(|&b| b != 0));
     }
 
     #[test]

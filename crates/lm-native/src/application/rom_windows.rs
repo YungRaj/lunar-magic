@@ -467,20 +467,86 @@ impl NativeApplication {
             self.app.project_revision(),
             self.app.localization(),
         );
-        if let Some(command) = command
-            && self.try_dispatch(context, command)
-        {
-            self.rom_overworld_editor.commit_succeeded();
-            self.mark_user_toolbar_save_notification(
-                lm_app::LunarMagicNotificationKind::SaveOverworld,
+        if let Some(command) = command {
+            let is_commit = matches!(
+                command,
+                lm_app::Command::CommitRomMutation { .. }
+                    | lm_app::Command::ReplaceNativeOverworldPathLinks { .. }
             );
-            self.renderer.invalidate();
+            if self.try_dispatch(context, command) {
+                if is_commit {
+                    self.rom_overworld_editor
+                        .commit_succeeded_and_refresh(&self.app);
+                    self.mark_user_toolbar_save_notification(
+                        lm_app::LunarMagicNotificationKind::SaveOverworld,
+                    );
+                }
+                self.renderer.invalidate();
+            }
         }
         if quit {
             self.request_quit(context);
         }
         if self.rom_overworld_editor.take_live_preview_request() {
             self.begin_live_emulator_test();
+        }
+        if let Some(subeditor) = self.rom_overworld_editor.take_subeditor_request() {
+            use crate::rom_overworld_editor::OverworldSubeditor;
+            match subeditor {
+                OverworldSubeditor::LevelNames => {
+                    self.rom_overworld_level_name_editor.open(&self.app)
+                }
+                OverworldSubeditor::Messages => self.rom_overworld_message_editor.open(&self.app),
+                OverworldSubeditor::EventReveals => {
+                    self.rom_overworld_event_reveal_editor.open(&self.app)
+                }
+                OverworldSubeditor::EventNumbers => {
+                    self.rom_overworld_event_number_editor.open(&self.app)
+                }
+                OverworldSubeditor::SpecialEvents => {
+                    self.rom_overworld_special_event_editor.open(&self.app)
+                }
+                OverworldSubeditor::EventTilemaps => {
+                    self.rom_overworld_event_tilemap_editor.open(&self.app)
+                }
+                OverworldSubeditor::Settings => self.rom_overworld_settings_editor.open(&self.app),
+                OverworldSubeditor::Warps => self.rom_overworld_warp_link_editor.open(&self.app),
+                OverworldSubeditor::PathLinks => {
+                    self.rom_overworld_path_link_editor.open(&self.app)
+                }
+                OverworldSubeditor::PlayerStarts => {
+                    self.rom_overworld_player_start_editor.open(&self.app)
+                }
+            }
+        }
+        if let Some(subeditor) = self.rom_overworld_editor.take_subeditor_request() {
+            use crate::rom_overworld_editor::OverworldSubeditor;
+            match subeditor {
+                OverworldSubeditor::LevelNames => {
+                    self.rom_overworld_level_name_editor.open(&self.app)
+                }
+                OverworldSubeditor::Messages => self.rom_overworld_message_editor.open(&self.app),
+                OverworldSubeditor::EventReveals => {
+                    self.rom_overworld_event_reveal_editor.open(&self.app)
+                }
+                OverworldSubeditor::EventNumbers => {
+                    self.rom_overworld_event_number_editor.open(&self.app)
+                }
+                OverworldSubeditor::SpecialEvents => {
+                    self.rom_overworld_special_event_editor.open(&self.app)
+                }
+                OverworldSubeditor::EventTilemaps => {
+                    self.rom_overworld_event_tilemap_editor.open(&self.app)
+                }
+                OverworldSubeditor::Settings => self.rom_overworld_settings_editor.open(&self.app),
+                OverworldSubeditor::Warps => self.rom_overworld_warp_link_editor.open(&self.app),
+                OverworldSubeditor::PathLinks => {
+                    self.rom_overworld_path_link_editor.open(&self.app)
+                }
+                OverworldSubeditor::PlayerStarts => {
+                    self.rom_overworld_player_start_editor.open(&self.app)
+                }
+            }
         }
     }
 

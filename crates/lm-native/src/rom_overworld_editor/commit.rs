@@ -64,44 +64,70 @@ impl RomOverworldEditor {
             .main_layer2_workspace
             .as_ref()
             .ok_or("playable Layer 2 workspace is closed")?;
-        let range = parse_search_range(&self.search_start, &self.search_end)?;
-        let mut prepared = workspace
-            .controller
-            .prepare_commit(
-                "Edit playable SMW main-overworld Layer 2",
-                AllocationPolicy {
-                    search: range,
-                    bank_size: Some(0x8000),
-                    fill_bytes: vec![0xff, 0x00],
-                    protected: vec![
-                        ProtectedRange(
-                            lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD
-                                ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD + 2,
-                        ),
-                        ProtectedRange(
-                            lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK
-                                ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK + 1,
-                        ),
-                        ProtectedRange(
-                            lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD
-                                ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD + 2,
-                        ),
-                        ProtectedRange(
-                            lm_profile::SMW_US_V1_CHECKSUM_FIELD
-                                ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
-                        ),
-                    ],
-                },
-            )
-            .map_err(|error| error.to_string())?;
+        let layer2_modified = workspace.controller.is_modified();
         let layer1_modified = workspace.layer1 != workspace.baseline_layer1;
         let paths_modified = workspace.paths != workspace.original_paths;
-        if layer1_modified || paths_modified {
+        let map16_modified = workspace.layer1_map16 != workspace.baseline_layer1_map16;
+        let starts_modified = workspace.player_starts != workspace.baseline_player_starts;
+        let palettes_modified = workspace.palette_overrides.iter().any(Option::is_some);
+        let gfx_modified = workspace.gfx1c_override.is_some()
+            || workspace.gfx1d_override.is_some()
+            || workspace.gfx1e_override.is_some();
+        let mut prepared = if layer2_modified {
+            let range = parse_search_range(&self.search_start, &self.search_end)?;
+            workspace
+                .controller
+                .prepare_commit(
+                    "Edit playable SMW main-overworld Layer 2",
+                    AllocationPolicy {
+                        search: range,
+                        bank_size: Some(0x8000),
+                        fill_bytes: vec![0xff, 0x00],
+                        protected: vec![
+                            ProtectedRange(
+                                lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD
+                                    ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD + 2,
+                            ),
+                            ProtectedRange(
+                                lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK
+                                    ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK + 1,
+                            ),
+                            ProtectedRange(
+                                lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD
+                                    ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD + 2,
+                            ),
+                            ProtectedRange(
+                                lm_profile::SMW_US_V1_CHECKSUM_FIELD
+                                    ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
+                            ),
+                        ],
+                    },
+                )
+                .map_err(|error| error.to_string())?
+        } else {
+            lm_app::PreparedRomCommit {
+                expected_revision: workspace.controller.revision(),
+                description: "Edit playable SMW main-overworld".into(),
+                mutation: RomMutation::unchanged(
+                    lm_rom::Mapper::LoRom,
+                    workspace.image.logical_len(),
+                ),
+            }
+        };
+        if layer1_modified
+            || paths_modified
+            || map16_modified
+            || starts_modified
+            || palettes_modified
+            || gfx_modified
+        {
             let before = workspace.image.logical_bytes().to_vec();
             let mut project = Project::new(workspace.image.clone());
-            project
-                .apply_mutation("stage playable Layer 2", &prepared.mutation)
-                .map_err(|error| error.to_string())?;
+            if layer2_modified {
+                project
+                    .apply_mutation("stage playable Layer 2", &prepared.mutation)
+                    .map_err(|error| error.to_string())?;
+            }
             if layer1_modified {
                 let mut encoded = vec![0_u8; 0x800];
                 for plane in 0..2 {
@@ -121,11 +147,181 @@ impl RomOverworldEditor {
                     .map_err(|error| error.to_string())?;
             }
             if paths_modified {
+                let locator = lm_profile::smw_us_v1_overworld_path_patch_locator();
+                let loaded = project
+                    .load_overworld_path_links_detected(locator)
+                    .map_err(|error| error.to_string())?;
+                match loaded.storage {
+                    lm_project::OverworldPathLinkStorage::Fixed
+                        if workspace.paths.links.len() == 14 =>
+                    {
+                        project
+                            .save_overworld_path_links(
+                                &workspace.paths,
+                                lm_profile::smw_us_v1_overworld_path_link_layout(),
+                                lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                            )
+                            .map_err(|error| error.to_string())?;
+                    }
+                    lm_project::OverworldPathLinkStorage::Fixed => {
+                        let plan = lm_profile::smw_us_v1_overworld_path_installation_plan(
+                            &workspace.paths,
+                        )
+                        .map_err(|error| error.to_string())?;
+                        project
+                            .install_relocatable_patch(&plan)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    storage @ lm_project::OverworldPathLinkStorage::CurrentPatch { .. } => {
+                        let allocation = lm_profile::smw_us_v1_overworld_path_update_policy(
+                            project.rom.logical_len(),
+                        );
+                        project
+                            .save_installed_overworld_path_links(
+                                &workspace.paths,
+                                storage,
+                                locator,
+                                &allocation,
+                                lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                                0xff,
+                            )
+                            .map_err(|error| error.to_string())?;
+                    }
+                }
+            }
+            if map16_modified && let Some(page) = workspace.layer1_map16.set.pages.first() {
+                // SNES $05:D000 -> headerless LoROM 0x02_D000 (193 tiles * 4 LE words = 1544 bytes).
+                let mut encoded = Vec::with_capacity(193 * 8);
+                for tile in page.tiles.iter().take(193) {
+                    encoded.extend_from_slice(&tile.top_left.0.to_le_bytes());
+                    encoded.extend_from_slice(&tile.bottom_left.0.to_le_bytes());
+                    encoded.extend_from_slice(&tile.top_right.0.to_le_bytes());
+                    encoded.extend_from_slice(&tile.bottom_right.0.to_le_bytes());
+                }
                 project
-                    .save_overworld_path_links(
-                        &workspace.paths,
-                        lm_profile::smw_us_v1_overworld_path_link_layout(),
+                    .rom
+                    .write(0x02_d000, &encoded)
+                    .map_err(|error| error.to_string())?;
+            }
+            if starts_modified && let Some(starts) = workspace.player_starts.as_ref() {
+                project
+                    .save_overworld_player_starts(
+                        starts,
+                        lm_profile::smw_us_v1_overworld_player_start_layout(),
                         lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+            if palettes_modified {
+                for (submap, override_palette) in workspace.palette_overrides.iter().enumerate() {
+                    if let Some(palette) = override_palette {
+                        super::lifecycle::save_vanilla_overworld_palette(
+                            &mut project.rom,
+                            submap,
+                            palette,
+                        )?;
+                    }
+                }
+            }
+            if gfx_modified {
+                let mut slots = Vec::new();
+                let mut payloads = Vec::new();
+                let blank =
+                    lm_graphics::IndexedTile::new([0; lm_graphics::IndexedTile::PIXEL_COUNT]);
+                for (slot, override_tiles) in [
+                    (0x1cusize, workspace.gfx1c_override.as_ref()),
+                    (0x1dusize, workspace.gfx1d_override.as_ref()),
+                    (0x1eusize, workspace.gfx1e_override.as_ref()),
+                ] {
+                    if let Some(raw) = override_tiles {
+                        let mut padded = raw.iter().take(128).cloned().collect::<Vec<_>>();
+                        padded.resize(128, blank.clone());
+                        let encoded = lm_graphics::encode_planar_tiles(&padded, 3)
+                            .map_err(|error| error.to_string())?;
+                        slots.push(slot);
+                        payloads.push(encoded);
+                    }
+                }
+                let range =
+                    if self.search_start.trim().is_empty() && self.search_end.trim().is_empty() {
+                        let (start, end) =
+                            super::lifecycle::default_main_search_range(project.rom.logical_len());
+                        parse_search_range(&start, &end)?
+                    } else {
+                        parse_search_range(&self.search_start, &self.search_end)?
+                    };
+                let gfx_options = lm_project::GraphicsSaveOptions {
+                    allocation: AllocationPolicy {
+                        search: range,
+                        bank_size: Some(0x8000),
+                        fill_bytes: vec![0xff, 0x00],
+                        protected: vec![ProtectedRange(
+                            lm_profile::SMW_US_V1_CHECKSUM_FIELD
+                                ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
+                        )],
+                    },
+                    previous_block: None,
+                    reuse_identical: true,
+                    erase_fill: 0xff,
+                };
+                project
+                    .save_decompressed_graphics_slots_with_checksum(
+                        &slots,
+                        &payloads,
+                        lm_profile::smw_us_v1_vanilla_graphics_layout(),
+                        lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                        &gfx_options,
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+            if gfx_modified {
+                let mut slots = Vec::new();
+                let mut payloads = Vec::new();
+                let blank =
+                    lm_graphics::IndexedTile::new([0; lm_graphics::IndexedTile::PIXEL_COUNT]);
+                for (slot, override_tiles) in [
+                    (0x1cusize, workspace.gfx1c_override.as_ref()),
+                    (0x1dusize, workspace.gfx1d_override.as_ref()),
+                    (0x1eusize, workspace.gfx1e_override.as_ref()),
+                ] {
+                    if let Some(raw) = override_tiles {
+                        let mut padded = raw.iter().take(128).cloned().collect::<Vec<_>>();
+                        padded.resize(128, blank.clone());
+                        let encoded = lm_graphics::encode_planar_tiles(&padded, 3)
+                            .map_err(|error| error.to_string())?;
+                        slots.push(slot);
+                        payloads.push(encoded);
+                    }
+                }
+                let range =
+                    if self.search_start.trim().is_empty() && self.search_end.trim().is_empty() {
+                        let (start, end) =
+                            super::lifecycle::default_main_search_range(project.rom.logical_len());
+                        parse_search_range(&start, &end)?
+                    } else {
+                        parse_search_range(&self.search_start, &self.search_end)?
+                    };
+                let gfx_options = lm_project::GraphicsSaveOptions {
+                    allocation: AllocationPolicy {
+                        search: range,
+                        bank_size: Some(0x8000),
+                        fill_bytes: vec![0xff, 0x00],
+                        protected: vec![ProtectedRange(
+                            lm_profile::SMW_US_V1_CHECKSUM_FIELD
+                                ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
+                        )],
+                    },
+                    previous_block: None,
+                    reuse_identical: true,
+                    erase_fill: 0xff,
+                };
+                project
+                    .save_decompressed_graphics_slots_with_checksum(
+                        &slots,
+                        &payloads,
+                        lm_profile::smw_us_v1_vanilla_graphics_layout(),
+                        lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                        &gfx_options,
                     )
                     .map_err(|error| error.to_string())?;
             }
