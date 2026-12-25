@@ -26,6 +26,15 @@ pub(crate) struct OverworldAssets {
     pub(crate) animation_lightning_unused_low_bit: bool,
     /// Lunar Magic's ROM-global ExAnimation set, resolved through the installed runtime.
     pub(crate) global_animation: Option<lm_graphics::CompactExAnimation>,
+    /// Optional Layer 3 border/HUD 32x32 tilemap and 2bpp 8x8 tile sheet for the 256x224 viewport.
+    pub(crate) layer3_border: Option<OverworldLayer3Border>,
+}
+
+/// Decoded overworld Layer 3 border/HUD tilemap (VRAM `$5000..$53FF`) and 2bpp graphics (`GFX28-2B`).
+#[derive(Clone, Debug)]
+pub(crate) struct OverworldLayer3Border {
+    pub(crate) tilemap: Vec<u16>,
+    pub(crate) tiles: Vec<lm_graphics::IndexedTile>,
 }
 
 /// Lossless semantic view of Lunar Magic's per-map animation controls.
@@ -263,6 +272,7 @@ fn attribute_animation_records(
 pub(crate) struct ComposedOverworldRenderOptions {
     pub(crate) show_layer1: bool,
     pub(crate) show_layer2: bool,
+    pub(crate) show_layer3_border: bool,
     pub(crate) show_event_tiles: bool,
     pub(crate) submap: usize,
     pub(crate) animation_substeps: Option<usize>,
@@ -273,6 +283,7 @@ impl Default for ComposedOverworldRenderOptions {
         Self {
             show_layer1: true,
             show_layer2: true,
+            show_layer3_border: true,
             show_event_tiles: false,
             submap: 0,
             animation_substeps: None,
@@ -285,6 +296,7 @@ impl ComposedOverworldRenderOptions {
         (self.show_layer1 as usize)
             | ((self.show_layer2 as usize) << 1)
             | ((self.show_event_tiles as usize) << 2)
+            | ((self.show_layer3_border as usize) << 3)
     }
 }
 
@@ -323,9 +335,63 @@ pub(crate) fn render_layer_texture(
             }
         }
     }
+    if options.show_layer3_border
+        && let Some(layer3) = assets.layer3_border.as_ref()
+    {
+        composite_layer3_border_onto_viewport(&mut frame_pixels, layer3, palette);
+    }
     let frame = lm_render::Canvas::from_pixels(256, 224, frame_pixels)
         .map_err(|error| error.to_string())?;
     texture_from_canvas(context, "native-main-overworld-composed", &frame)
+}
+
+/// Composites a 32x28 slice of the SNES Mode 1 BG3 2bpp tilemap onto a 256x224 RGBA viewport.
+pub(crate) fn composite_layer3_border_onto_viewport(
+    frame_pixels: &mut [lm_render::Rgba],
+    border: &OverworldLayer3Border,
+    palette: &lm_graphics::Palette,
+) {
+    if frame_pixels.len() < 256 * 224 {
+        return;
+    }
+    for tile_y in 0..28 {
+        for tile_x in 0..32 {
+            let Some(&word) = border.tilemap.get(tile_y * 32 + tile_x) else {
+                continue;
+            };
+            if word == 0x38fc {
+                continue;
+            }
+            let tile_index = usize::from(word & 0x03ff);
+            let Some(tile) = border.tiles.get(tile_index) else {
+                continue;
+            };
+            let palette_number = usize::from((word >> 10) & 7);
+            let x_flip = word & 0x4000 != 0;
+            let y_flip = word & 0x8000 != 0;
+            for py in 0..8 {
+                let sy = if y_flip { 7 - py } else { py };
+                for px in 0..8 {
+                    let sx = if x_flip { 7 - px } else { px };
+                    let color_idx = tile.pixels()[sy * 8 + sx] & 3;
+                    if color_idx == 0 {
+                        continue;
+                    }
+                    let cgram = palette_number * 4 + usize::from(color_idx);
+                    let Some(bgr) = palette.colors.get(cgram) else {
+                        continue;
+                    };
+                    let rgb = bgr.to_rgb8();
+                    frame_pixels[(tile_y * 8 + py) * 256 + tile_x * 8 + px] = lm_render::Rgba {
+                        red: rgb.red,
+                        green: rgb.green,
+                        blue: rgb.blue,
+                        alpha: 255,
+                    };
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn render_full_plane_overworld_texture(
@@ -1340,6 +1406,7 @@ mod tests {
             animation_options_layout_supported: false,
             animation_lightning_unused_low_bit: true,
             global_animation: None,
+            layer3_border: None,
         };
         (overworld, assets)
     }

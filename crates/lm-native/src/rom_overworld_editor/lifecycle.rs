@@ -24,6 +24,17 @@ const NATIVE_ANIMATED_SUBMAP_BASE: usize = 0x2a00;
 const NATIVE_ANIMATED_SUBMAP_STRIDE: usize = 0x100;
 const VANILLA_SHARED_PALETTE_TABLE_OFFSET: usize = 0x30a0;
 const VANILLA_LEVEL_DOT_CYCLE_OFFSETS: [usize; 2] = [0x56c, 0x57c];
+/// Headerless LoROM PC offset of SMW US v1's overworld Layer 3 stripe-image 24-bit pointer
+/// (SNES `$00:84D6`, verified from Lunar Magic `LoadOverworldLayer3Tilemap` + descriptor `+0x8A4`).
+const VANILLA_OVERWORLD_LAYER3_STRIPE_POINTER_OFFSET: usize = 0x00_04d6;
+
+pub(super) const fn mapper_rom_offset(mapper: lm_rom::Mapper, lorom_offset: usize) -> usize {
+    if matches!(mapper, lm_rom::Mapper::ExLoRom) {
+        0x40_0000 + lorom_offset
+    } else {
+        lorom_offset
+    }
+}
 
 impl RomOverworldEditor {
     pub(crate) fn handles(app: &AppState) -> bool {
@@ -34,7 +45,10 @@ impl RomOverworldEditor {
             && identity.game == lm_rom::SupportedGame::SuperMarioWorld
             && identity.region == lm_rom::Region::NorthAmerica
             && identity.revision == 0
-            && identity.mapper == lm_rom::Mapper::LoRom
+            && matches!(
+                identity.mapper,
+                lm_rom::Mapper::LoRom | lm_rom::Mapper::ExLoRom | lm_rom::Mapper::Sa1
+            )
     }
 
     pub(crate) fn is_open(&self) -> bool {
@@ -63,8 +77,13 @@ impl RomOverworldEditor {
                 .and_then(decode_main_layer2_workspace)
             {
                 Ok(workspace) => {
-                    let (start, end) = default_main_search_range(workspace.image.logical_len());
+                    let (start, end) = default_main_search_range_for_mapper(
+                        workspace.controller.mapper(),
+                        workspace.image.logical_len(),
+                    );
                     self.main_layer2_workspace = Some(workspace);
+                    self.exgfx_form_submap = None;
+                    self.event_reveal_loaded = None;
                     self.search_start = start;
                     self.search_end = end;
                     self.layer = 1;
@@ -300,6 +319,8 @@ impl RomOverworldEditor {
         self.tile_clipboard = None;
         self.dragging_player_start = None;
         self.pending_subeditor = None;
+        self.exgfx_form_submap = None;
+        self.event_reveal_loaded = None;
         self.image_import.last_summary = None;
         self.image_loader = crate::document_loader::DocumentLoader::default();
         self.auto_confirm_editor_transition_save = false;
@@ -344,7 +365,10 @@ impl RomOverworldEditor {
         {
             Ok(workspace) => {
                 let logical_len = workspace.image.logical_len();
-                let (default_start, default_end) = default_main_search_range(logical_len);
+                let (default_start, default_end) = default_main_search_range_for_mapper(
+                    workspace.controller.mapper(),
+                    logical_len,
+                );
                 let preserved_range =
                     crate::rom_allocation::parse_search_range(&saved_start, &saved_end).ok();
                 if let Some(range) = preserved_range
@@ -358,6 +382,8 @@ impl RomOverworldEditor {
                 }
                 let max_path = workspace.paths.links.len().saturating_sub(1);
                 self.main_layer2_workspace = Some(workspace);
+                self.exgfx_form_submap = None;
+                self.event_reveal_loaded = None;
                 self.main_path.index = saved_path_index.min(max_path);
                 self.main_path.loaded = None;
                 self.load_main_path_link();
@@ -384,6 +410,79 @@ pub(super) fn default_main_search_range(logical_len: usize) -> (String, String) 
     }
 }
 
+pub(super) fn default_main_search_range_for_mapper(
+    mapper: lm_rom::Mapper,
+    logical_len: usize,
+) -> (String, String) {
+    if mapper == lm_rom::Mapper::ExLoRom && logical_len > 0x48_0000 {
+        ("480000".into(), format!("{logical_len:X}"))
+    } else {
+        default_main_search_range(logical_len)
+    }
+}
+
+pub(super) fn path_patch_locator_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::OverworldPathPatchLocator {
+    let mut locator = lm_profile::smw_us_v1_overworld_path_patch_locator();
+    locator.mapper = mapper;
+    locator.hook_offset = mapper_rom_offset(mapper, locator.hook_offset);
+    locator.fixed.mapper = mapper;
+    locator.fixed.source_offset = mapper_rom_offset(mapper, locator.fixed.source_offset);
+    locator.fixed.destination_offset = mapper_rom_offset(mapper, locator.fixed.destination_offset);
+    locator.fixed.target_offset = mapper_rom_offset(mapper, locator.fixed.target_offset);
+    locator
+}
+
+pub(super) fn player_start_layout_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::OverworldPlayerStartRomLayout {
+    let mut layout = lm_profile::smw_us_v1_overworld_player_start_layout();
+    layout.mapper = mapper;
+    layout.options_offset = mapper_rom_offset(mapper, layout.options_offset);
+    layout.custom_start_patch_offset = mapper_rom_offset(mapper, layout.custom_start_patch_offset);
+    layout
+}
+
+fn warp_patch_locator_for_mapper(mapper: lm_rom::Mapper) -> lm_project::OverworldWarpPatchLocator {
+    let mut locator = lm_profile::smw_us_v1_overworld_warp_patch_locator();
+    locator.mapper = mapper;
+    locator.entry_hook_offset = mapper_rom_offset(mapper, locator.entry_hook_offset);
+    locator.return_hook_offset = mapper_rom_offset(mapper, locator.return_hook_offset);
+    locator.fixed.mapper = mapper;
+    locator.fixed.source_vertical_offset =
+        mapper_rom_offset(mapper, locator.fixed.source_vertical_offset);
+    locator.fixed.source_horizontal_offset =
+        mapper_rom_offset(mapper, locator.fixed.source_horizontal_offset);
+    locator.fixed.destination_vertical_offset =
+        mapper_rom_offset(mapper, locator.fixed.destination_vertical_offset);
+    locator.fixed.destination_horizontal_offset =
+        mapper_rom_offset(mapper, locator.fixed.destination_horizontal_offset);
+    locator
+}
+
+fn event_number_map_locator_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::OverworldEventNumberMapLocator {
+    let mut locator = lm_profile::smw_us_v1_overworld_event_number_map_locator();
+    locator.mapper = mapper;
+    locator.legacy_probe_offset = mapper_rom_offset(mapper, locator.legacy_probe_offset);
+    locator.legacy_pairs_offset = mapper_rom_offset(mapper, locator.legacy_pairs_offset);
+    locator.hook_offset = mapper_rom_offset(mapper, locator.hook_offset);
+    locator
+}
+
+pub(super) fn event_reveal_locator_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::OverworldEventRevealLocator {
+    let mut locator = lm_profile::smw_us_v1_overworld_event_reveal_locator();
+    locator.mapper = mapper;
+    locator.source_operand_offset = mapper_rom_offset(mapper, locator.source_operand_offset);
+    locator.destination_operand_offset =
+        mapper_rom_offset(mapper, locator.destination_operand_offset);
+    locator
+}
+
 fn decode_main_layer2_workspace(
     snapshot: lm_app::ControllerSnapshot,
 ) -> Result<MainLayer2Workspace, String> {
@@ -392,39 +491,75 @@ fn decode_main_layer2_workspace(
     }
     let controller = lm_app::SmwMainOverworldLayer2Controller::decode(&snapshot)
         .map_err(|error| error.to_string())?;
+    let mapper = snapshot.identity.mapper;
     let image =
         RomImage::from_bytes(snapshot.rom_bytes.clone()).map_err(|error| error.to_string())?;
     let project = Project::new(image.clone());
     let paths = project
-        .load_overworld_path_links_detected(lm_profile::smw_us_v1_overworld_path_patch_locator())
+        .load_overworld_path_links_detected(path_patch_locator_for_mapper(mapper))
         .map_err(|error| format!("could not load gameplay route links: {error}"))?
         .table;
     let player_starts = project
-        .load_overworld_player_starts(lm_profile::smw_us_v1_overworld_player_start_layout())
+        .load_overworld_player_starts(player_start_layout_for_mapper(mapper))
         .ok();
     let warps = project
-        .load_overworld_warp_links_detected(lm_profile::smw_us_v1_overworld_warp_patch_locator())
+        .load_overworld_warp_links_detected(warp_patch_locator_for_mapper(mapper))
         .ok()
         .map(|loaded| loaded.table);
     let event_numbers = project
-        .load_overworld_event_number_map_detected(
-            lm_profile::smw_us_v1_overworld_event_number_map_locator(),
-        )
+        .load_overworld_event_number_map_detected(event_number_map_locator_for_mapper(mapper))
         .ok()
         .map(|loaded| loaded.map);
+    let event_reveals = project
+        .load_overworld_event_reveals_detected(event_reveal_locator_for_mapper(mapper))
+        .ok()
+        .map(|loaded| loaded.table);
     let mut map16_snapshot = snapshot.clone();
     map16_snapshot.mode = lm_app::EditorMode::Map16;
-    let map16 =
-        lm_app::SmwMap16Controller::decode(&map16_snapshot).map_err(|error| error.to_string())?;
-    let graphics_layout = lm_profile::smw_us_v1_vanilla_graphics_layout();
+    let map16_set = match lm_app::SmwMap16Controller::decode(&map16_snapshot) {
+        Ok(controller) => controller.set().clone(),
+        Err(_) if mapper != lm_rom::Mapper::LoRom => lm_level::Map16Set::default(),
+        Err(error) => return Err(error.to_string()),
+    };
+    let graphics_layout = lm_profile::smw_us_v1_vanilla_graphics_layout_for_mapper(mapper);
     let native_sprite_graphics_cache =
         load_native_sprite_graphics_cache(&project, graphics_layout)?;
-    let tiles = load_vanilla_yoshi_island_bg_vram(&project, graphics_layout)?;
-    let baseline_gfx1c1d = tiles.iter().take(512).cloned().collect();
-    let palette = load_vanilla_overworld_palette(&image, 1)?;
-    let (layer1, layer1_map16) = load_vanilla_overworld_layer1(&image)?;
-    let (gfx32, gfx33) =
-        load_overworld_special_graphics(&project, lm_profile::smw_us_v1_vanilla_graphics_layout())?;
+    let (overworld_settings, overworld_settings_installed) =
+        match lm_profile::load_smw_us_v1_overworld_settings(&project) {
+            Ok(loaded) => (loaded.settings, loaded.installed),
+            Err(_) => (
+                lm_level::ExpandedOverworldSettings {
+                    records: std::array::from_fn(|_| {
+                        lm_profile::smw_us_v1_default_special_expanded_settings_record()
+                    }),
+                },
+                false,
+            ),
+        };
+    let baseline_tiles = load_vanilla_yoshi_island_bg_vram(&project, graphics_layout)?;
+    let baseline_gfx1c1d: Vec<IndexedTile> = baseline_tiles.iter().take(512).cloned().collect();
+    let empty_exgfx = std::collections::BTreeMap::new();
+    let mut tiles = baseline_tiles;
+    let resolved_submap0 = resolve_submap_bg_vram(
+        &project,
+        graphics_layout,
+        snapshot.identity.mapper,
+        &baseline_gfx1c1d,
+        &overworld_settings,
+        0,
+        &empty_exgfx,
+    );
+    tiles[..512].clone_from_slice(&resolved_submap0[..512]);
+    let palette = load_vanilla_overworld_palette(&image, mapper, 1)?;
+    let (layer1, layer1_map16) = load_vanilla_overworld_layer1(&image, mapper)?;
+    let (gfx32, gfx33) = load_overworld_special_graphics(&project, graphics_layout)?;
+    let layer3_border = load_overworld_layer3_border(
+        &project,
+        graphics_layout,
+        snapshot.identity.mapper,
+        &overworld_settings,
+        0,
+    );
     Ok(MainLayer2Workspace {
         image,
         controller,
@@ -436,6 +571,9 @@ fn decode_main_layer2_workspace(
         player_starts_revision: 0,
         warps,
         event_numbers,
+        baseline_event_reveals: event_reveals.clone(),
+        event_reveals,
+        event_reveals_revision: 0,
         palette,
         palette_overrides: std::array::from_fn(|_| None),
         palette_revision: 0,
@@ -449,13 +587,17 @@ fn decode_main_layer2_workspace(
         gfx1c_override: None,
         gfx1d_override: None,
         gfx1e_override: None,
+        baseline_overworld_settings: overworld_settings.clone(),
+        overworld_settings,
+        overworld_settings_installed,
+        overworld_settings_revision: 0,
+        exgfx_overrides: std::collections::BTreeMap::new(),
+        active_vram_submap: 0,
         gfx_revision: 0,
         undo_stack: Vec::new(),
         redo_stack: Vec::new(),
         assets: crate::overworld_editor_render::OverworldAssets {
-            map16: Map16SetFile {
-                set: map16.set().clone(),
-            },
+            map16: Map16SetFile { set: map16_set },
             graphics: GraphicsInterchangeFile {
                 source_slot: u16::try_from(OVERWORLD_GRAPHICS_FILES[0]).unwrap_or_default(),
                 graphics: GraphicsFile4bpp { tiles },
@@ -473,18 +615,20 @@ fn decode_main_layer2_workspace(
             animation_options_layout_supported: true,
             animation_lightning_unused_low_bit: true,
             global_animation: None,
+            layer3_border,
         },
     })
 }
 
 fn load_vanilla_overworld_layer1(
     image: &RomImage,
+    mapper: lm_rom::Mapper,
 ) -> Result<(lm_overworld::OverworldLayer, Map16SetFile), String> {
-    // SNES $0C:F7DF and $05:D000 converted to headerless LoROM file offsets.
-    const TILEMAP_OFFSET: usize = 0x06_77df;
-    const MAP16_OFFSET: usize = 0x02_d000;
+    // SNES $0C:F7DF and $05:D000 converted to headerless LoROM file offsets (shifted on ExLoROM).
+    let tilemap_offset = mapper_rom_offset(mapper, 0x06_77df);
+    let map16_offset = mapper_rom_offset(mapper, 0x02_d000);
     let tilemap = image
-        .read(TILEMAP_OFFSET, 0x800)
+        .read(tilemap_offset, 0x800)
         .map_err(|error| error.to_string())?;
     // The ROM stores four 16x16-tile SNES screens consecutively, not as one
     // row-major 32x32 editor surface. Reassemble those screens before rendering.
@@ -502,7 +646,7 @@ fn load_vanilla_overworld_layer1(
     let layer = lm_overworld::OverworldLayer::new(64, 32, tiles)
         .map_err(|_| "could not assemble vanilla overworld Layer 1".to_string())?;
     let bytes = image
-        .read(MAP16_OFFSET, 772 * 2)
+        .read(map16_offset, 772 * 2)
         .map_err(|error| error.to_string())?;
     let mut page = lm_level::Map16Page::new(vec![lm_level::Map16Tile::default(); 256])
         .map_err(|_| "could not allocate vanilla overworld Map16 page".to_string())?;
@@ -569,17 +713,321 @@ fn load_vanilla_yoshi_island_bg_vram(
     Ok(result)
 }
 
+fn decode_overworld_gfx_bytes(
+    bytes: &[u8],
+    high_palette_half: bool,
+    prefer_4bpp: bool,
+) -> Option<Vec<IndexedTile>> {
+    let blank = IndexedTile::new([0; IndexedTile::PIXEL_COUNT]);
+    let mut tiles = if prefer_4bpp && bytes.len() >= 0x1000 {
+        lm_graphics::decode_planar_tiles(&bytes[..0x1000], 4).ok()?
+    } else if bytes.len() >= 0x0c00 {
+        let mut decoded = lm_graphics::decode_planar_tiles(&bytes[..0x0c00], 3).ok()?;
+        if high_palette_half {
+            for tile in &mut decoded {
+                let pixels = std::array::from_fn(|index| {
+                    let pixel = tile.pixels()[index] & 7;
+                    if pixel == 0 { 0 } else { pixel | 8 }
+                });
+                *tile = IndexedTile::new(pixels);
+            }
+        }
+        decoded
+    } else if bytes.len() >= 0x0800 {
+        lm_graphics::decode_planar_tiles(&bytes[..0x0800], 2).ok()?
+    } else {
+        return None;
+    };
+    tiles.truncate(0x80);
+    tiles.resize(0x80, blank);
+    Some(tiles)
+}
+
+pub(super) fn load_overworld_graphics_slot(
+    project: &Project,
+    graphics_layout: lm_project::GraphicsRomLayout,
+    mapper: lm_rom::Mapper,
+    file_number: u16,
+    high_palette_half: bool,
+) -> Option<Vec<IndexedTile>> {
+    if file_number == 0x7f {
+        return None;
+    }
+    let has_4bpp = lm_profile::has_smw_us_v1_4bpp_graphics_prerequisite(&project.rom);
+    let slot = usize::from(file_number);
+    if slot < graphics_layout.pointers.entries {
+        let decoded = project
+            .load_decompressed_graphics_file(slot, graphics_layout)
+            .ok()?;
+        return decode_overworld_gfx_bytes(&decoded, high_palette_half, has_4bpp);
+    }
+    if !(0x80..=0xfff).contains(&file_number) {
+        return None;
+    }
+    let route =
+        lm_profile::smw_us_v1_exgraphics_pointer_in_rom(&project.rom, file_number, mapper).ok()?;
+    let pointer = project.rom.read(route.pointer_offset, 3).ok()?;
+    if pointer == [0, 0, 0] || pointer == [0xff, 0xff, 0xff] {
+        return None;
+    }
+    let single_layout = lm_project::GraphicsRomLayout {
+        mapper,
+        pointers: lm_project::LevelPointerTable {
+            offset: route.pointer_offset,
+            entries: 1,
+            stride: 3,
+        },
+        split_pointer_planes: None,
+        compression: graphics_layout.compression,
+        maximum_compressed_len: graphics_layout.maximum_compressed_len,
+        maximum_decompressed_len: graphics_layout.maximum_decompressed_len,
+    };
+    let decoded = project
+        .load_decompressed_graphics_file(0, single_layout)
+        .ok()?;
+    let prefer_4bpp = has_4bpp || file_number >= 0xe00;
+    decode_overworld_gfx_bytes(&decoded, high_palette_half, prefer_4bpp)
+}
+
+pub(super) fn resolve_submap_bg_vram(
+    project: &Project,
+    graphics_layout: lm_project::GraphicsRomLayout,
+    mapper: lm_rom::Mapper,
+    baseline_vanilla: &[IndexedTile],
+    settings: &lm_level::ExpandedOverworldSettings,
+    submap: usize,
+    exgfx_overrides: &std::collections::BTreeMap<u16, Vec<IndexedTile>>,
+) -> Vec<IndexedTile> {
+    let blank = IndexedTile::new([0; IndexedTile::PIXEL_COUNT]);
+    let mut result = vec![blank.clone(); 512];
+    for (index, tile) in baseline_vanilla.iter().take(512).enumerate() {
+        result[index] = tile.clone();
+    }
+    let Some(record) = settings.records.get(submap) else {
+        return result;
+    };
+    let bypass = lm_level::ExpandedLevelHeader::from(record).super_graphics_bypass();
+    if !bypass.enabled {
+        return result;
+    }
+    for (slot_index, (destination, high_half)) in [
+        (0x000usize, false),
+        (0x080, false),
+        (0x100, true),
+        (0x180, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = bypass.foreground_background[slot_index];
+        if file == 0x7f {
+            continue;
+        }
+        if let Some(staged) = exgfx_overrides.get(&file) {
+            for i in 0..0x80 {
+                let raw = staged.get(i).cloned().unwrap_or_else(|| blank.clone());
+                result[destination + i] = if high_half {
+                    let pixels = std::array::from_fn(|p| {
+                        let v = raw.pixels()[p] & 7;
+                        if v == 0 { 0 } else { v | 8 }
+                    });
+                    IndexedTile::new(pixels)
+                } else {
+                    raw
+                };
+            }
+        } else if let Some(loaded) =
+            load_overworld_graphics_slot(project, graphics_layout, mapper, file, high_half)
+        {
+            result[destination..destination + 0x80].clone_from_slice(&loaded[..0x80]);
+        }
+    }
+    result
+}
+
+fn load_raw_graphics_or_exgfx_bytes(
+    project: &Project,
+    graphics_layout: lm_project::GraphicsRomLayout,
+    mapper: lm_rom::Mapper,
+    file_number: u16,
+) -> Option<Vec<u8>> {
+    if file_number == 0x7f {
+        return None;
+    }
+    let slot = usize::from(file_number);
+    if slot < graphics_layout.pointers.entries {
+        return project
+            .load_decompressed_graphics_file(slot, graphics_layout)
+            .ok();
+    }
+    if !(0x80..=0xfff).contains(&file_number) {
+        return None;
+    }
+    let route =
+        lm_profile::smw_us_v1_exgraphics_pointer_in_rom(&project.rom, file_number, mapper).ok()?;
+    let pointer = project.rom.read(route.pointer_offset, 3).ok()?;
+    if pointer == [0, 0, 0] || pointer == [0xff, 0xff, 0xff] {
+        return None;
+    }
+    let single_layout = lm_project::GraphicsRomLayout {
+        mapper,
+        pointers: lm_project::LevelPointerTable {
+            offset: route.pointer_offset,
+            entries: 1,
+            stride: 3,
+        },
+        split_pointer_planes: None,
+        compression: graphics_layout.compression,
+        maximum_compressed_len: graphics_layout.maximum_compressed_len,
+        maximum_decompressed_len: graphics_layout.maximum_decompressed_len,
+    };
+    project
+        .load_decompressed_graphics_file(0, single_layout)
+        .ok()
+}
+
+pub(super) fn decode_stripe_tilemap_to_vram5000(
+    rom: &RomImage,
+    start_offset: usize,
+) -> Option<Vec<u16>> {
+    const BLANK: u16 = 0x38fc;
+    let mut tilemap = vec![BLANK; 0x1000];
+    let mut cursor = start_offset;
+    let mut wrote_any = false;
+    let mut consumed = 0usize;
+    while consumed < 0x8000 {
+        let header = rom.read(cursor, 1).ok()?;
+        if header[0] & 0x80 != 0 {
+            break;
+        }
+        let header = rom.read(cursor, 4).ok()?;
+        let address = usize::from(u16::from_be_bytes([header[0] & 0x7f, header[1]]));
+        let vertical = header[2] & 0x80 != 0;
+        let rle = header[2] & 0x40 != 0;
+        let raw_len = usize::from(u16::from_be_bytes([header[2] & 0x3f, header[3]]));
+        let increment = if vertical { 32 } else { 1 };
+        cursor = cursor.checked_add(4)?;
+        if rle {
+            let byte_len = raw_len + 2;
+            let words = byte_len / 2;
+            let data = rom.read(cursor, 2).ok()?;
+            let word = u16::from_le_bytes([data[0], data[1]]);
+            cursor = cursor.checked_add(2)?;
+            consumed += 6;
+            for i in 0..words {
+                let target = (address + i * increment) & 0x7fff;
+                if (0x5000..0x6000).contains(&target) {
+                    tilemap[target - 0x5000] = word;
+                    if word != BLANK {
+                        wrote_any = true;
+                    }
+                }
+            }
+        } else {
+            let byte_len = raw_len + 1;
+            let words = byte_len / 2;
+            let data = rom.read(cursor, byte_len).ok()?;
+            cursor = cursor.checked_add(byte_len)?;
+            consumed += 4 + byte_len;
+            for i in 0..words {
+                let word = u16::from_le_bytes([data[i * 2], data[i * 2 + 1]]);
+                let target = (address + i * increment) & 0x7fff;
+                if (0x5000..0x6000).contains(&target) {
+                    tilemap[target - 0x5000] = word;
+                    if word != BLANK {
+                        wrote_any = true;
+                    }
+                }
+            }
+        }
+    }
+    wrote_any.then_some(tilemap)
+}
+
+pub(super) fn load_overworld_layer3_border(
+    project: &Project,
+    graphics_layout: lm_project::GraphicsRomLayout,
+    mapper: lm_rom::Mapper,
+    settings: &lm_level::ExpandedOverworldSettings,
+    submap: usize,
+) -> Option<crate::overworld_editor_render::OverworldLayer3Border> {
+    let record_bytes = settings.records.get(submap).map(|r| *r.encoded());
+    let l3_record = record_bytes.map(lm_overworld::OverworldLayer3SettingsRecord::from_bytes);
+    let defaults: [u16; 4] = [0x28, 0x29, 0x2a, 0x2b];
+    let blank = IndexedTile::new([0; IndexedTile::PIXEL_COUNT]);
+    let mut tiles = vec![blank.clone(); 512];
+    let mut loaded_any_gfx = false;
+    for (slot, default_file) in defaults.into_iter().enumerate() {
+        let file = l3_record
+            .as_ref()
+            .filter(|r| r.uses_custom_graphics())
+            .and_then(|r| r.graphics_file(3 - slot))
+            .filter(|&f| f != 0x7f)
+            .unwrap_or(default_file);
+        if let Some(bytes) =
+            load_raw_graphics_or_exgfx_bytes(project, graphics_layout, mapper, file)
+            && let Some(slice) = bytes.get(..0x0800)
+            && let Ok(mut decoded) = lm_graphics::decode_planar_tiles(slice, 2)
+        {
+            decoded.truncate(128);
+            decoded.resize(128, blank.clone());
+            tiles[slot * 128..(slot + 1) * 128].clone_from_slice(&decoded);
+            loaded_any_gfx = true;
+        }
+    }
+    if !loaded_any_gfx {
+        return None;
+    }
+    let tilemap = if let Some(record) = l3_record.as_ref().filter(|r| r.uses_custom_tilemap()) {
+        const POS_WORDS: [usize; 4] = [0x0000, 0x0000, 0x0000, 0x0800];
+        const SIZE_BYTES: [usize; 4] = [0x2000, 0x1000, 0x0800, 0x0000];
+        let word_offset = POS_WORDS[usize::from(record.tilemap_position() & 3)];
+        let byte_len =
+            SIZE_BYTES[usize::from(record.tilemap_size() & 3)].min((0x1000 - word_offset) * 2);
+        let bytes = load_raw_graphics_or_exgfx_bytes(
+            project,
+            graphics_layout,
+            mapper,
+            record.tilemap_file(),
+        )?;
+        let mut map = vec![0x38fc_u16; 0x1000];
+        for (i, chunk) in bytes[..byte_len.min(bytes.len())]
+            .chunks_exact(2)
+            .enumerate()
+        {
+            if let Some(slot) = map.get_mut(word_offset + i) {
+                *slot = u16::from_le_bytes([chunk[0], chunk[1]]);
+            }
+        }
+        map
+    } else {
+        let ptr_offset = mapper_rom_offset(mapper, VANILLA_OVERWORLD_LAYER3_STRIPE_POINTER_OFFSET);
+        let ptr = project.rom.read(ptr_offset, 3).ok()?;
+        if ptr == [0, 0, 0] || ptr == [0xff, 0xff, 0xff] {
+            return None;
+        }
+        let snes = u32::from_le_bytes([ptr[0], ptr[1], ptr[2], 0]);
+        let pc = lm_rom::snes_to_pc(mapper, snes).ok()?;
+        decode_stripe_tilemap_to_vram5000(&project.rom, pc)?
+    };
+    Some(crate::overworld_editor_render::OverworldLayer3Border {
+        tilemap: tilemap[..0x400].to_vec(),
+        tiles,
+    })
+}
+
 pub(super) fn load_vanilla_overworld_palette(
     image: &RomImage,
+    mapper: lm_rom::Mapper,
     submap: usize,
 ) -> Result<lm_graphics::Palette, String> {
     // BufferPalettesRoutines_Overworld ($00AD25), reconstructed directly from the vanilla ROM.
     const AREA_SELECT: [usize; 7] = [1, 0, 3, 4, 3, 5, 2];
-    // SNES bank-$00 addresses converted to headerless LoROM file offsets.
-    const AREA_OFFSET: usize = 0x00_33d8;
-    const OBJECT_OFFSET: usize = 0x00_3528;
-    const SPRITE_OFFSET: usize = 0x00_357c;
-    const LAYER3_OFFSET: usize = 0x00_35ec;
+    // SNES bank-$00 addresses converted to headerless LoROM file offsets (shifted on ExLoROM).
+    let area_offset = mapper_rom_offset(mapper, 0x00_33d8);
+    let object_offset = mapper_rom_offset(mapper, 0x00_3528);
+    let sprite_offset = mapper_rom_offset(mapper, 0x00_357c);
+    let layer3_offset = mapper_rom_offset(mapper, 0x00_35ec);
     let area = *AREA_SELECT
         .get(submap)
         .ok_or("overworld submap palette index is out of range")?;
@@ -599,24 +1047,25 @@ pub(super) fn load_vanilla_overworld_palette(
             Ok(())
         };
     // The 65c816 routine's width/row arguments are inclusive loop counters.
-    copy_rows(AREA_OFFSET + area * 28 * 2, 65, 7, 4)?;
-    copy_rows(OBJECT_OFFSET, 41, 7, 6)?;
-    copy_rows(SPRITE_OFFSET, 129, 7, 8)?;
-    copy_rows(LAYER3_OFFSET, 8, 8, 2)?;
+    copy_rows(area_offset + area * 28 * 2, 65, 7, 4)?;
+    copy_rows(object_offset, 41, 7, 6)?;
+    copy_rows(sprite_offset, 129, 7, 8)?;
+    copy_rows(layer3_offset, 8, 8, 2)?;
     colors[0] = lm_graphics::Bgr555(0x01fe);
     Ok(lm_graphics::Palette { colors })
 }
 
 pub(super) fn save_vanilla_overworld_palette(
     rom: &mut RomImage,
+    mapper: lm_rom::Mapper,
     submap: usize,
     palette: &lm_graphics::Palette,
 ) -> Result<(), String> {
     const AREA_SELECT: [usize; 7] = [1, 0, 3, 4, 3, 5, 2];
-    const AREA_OFFSET: usize = 0x00_33d8;
-    const OBJECT_OFFSET: usize = 0x00_3528;
-    const SPRITE_OFFSET: usize = 0x00_357c;
-    const LAYER3_OFFSET: usize = 0x00_35ec;
+    let area_offset = mapper_rom_offset(mapper, 0x00_33d8);
+    let object_offset = mapper_rom_offset(mapper, 0x00_3528);
+    let sprite_offset = mapper_rom_offset(mapper, 0x00_357c);
+    let layer3_offset = mapper_rom_offset(mapper, 0x00_35ec);
     let area = *AREA_SELECT
         .get(submap)
         .ok_or("overworld submap palette index is out of range")?;
@@ -639,10 +1088,10 @@ pub(super) fn save_vanilla_overworld_palette(
         rom.write(destination, &bytes)
             .map_err(|error| error.to_string())
     };
-    write_rows(AREA_OFFSET + area * 28 * 2, 65, 7, 4)?;
-    write_rows(OBJECT_OFFSET, 41, 7, 6)?;
-    write_rows(SPRITE_OFFSET, 129, 7, 8)?;
-    write_rows(LAYER3_OFFSET, 8, 8, 2)?;
+    write_rows(area_offset + area * 28 * 2, 65, 7, 4)?;
+    write_rows(object_offset, 41, 7, 6)?;
+    write_rows(sprite_offset, 129, 7, 8)?;
+    write_rows(layer3_offset, 8, 8, 2)?;
     Ok(())
 }
 
@@ -837,6 +1286,7 @@ fn decode_overworld_assets(
         animation_options_layout_supported,
         animation_lightning_unused_low_bit: animation_options.lightning_disable_mask & 1 != 0,
         global_animation: load_global_overworld_exanimation(&project, &profiled.profile)?,
+        layer3_border: None,
     })
 }
 
@@ -937,8 +1387,11 @@ fn load_overworld_special_graphics(
     let (gfx33_file, gfx32_file, gfx33_layout, gfx32_layout) = if entries > 0x33 {
         (0x33, 0x32, layout, layout)
     } else {
-        let special = lm_profile::smw_us_v1_special_graphics_layouts(&project.rom)
-            .map_err(|error| format!("could not resolve overworld special graphics: {error}"))?;
+        let special =
+            lm_profile::smw_us_v1_special_graphics_layouts_for_mapper(&project.rom, layout.mapper)
+                .map_err(|error| {
+                    format!("could not resolve overworld special graphics: {error}")
+                })?;
         (0, 0, special.gfx33, special.gfx32)
     };
     let gfx33 = project
@@ -958,9 +1411,21 @@ fn load_native_sprite_graphics_cache(
     project: &Project,
     graphics_layout: lm_project::GraphicsRomLayout,
 ) -> Result<Vec<IndexedTile>, String> {
-    let settings = lm_profile::load_smw_us_v1_overworld_settings(project)
-        .map_err(|error| format!("could not load overworld graphics settings: {error}"))?
-        .settings;
+    let settings = match lm_profile::load_smw_us_v1_overworld_settings(project) {
+        Ok(loaded) => loaded.settings,
+        Err(lm_profile::SmwUsV1OverworldSettingsLoadError::UnsupportedMapper(_)) => {
+            lm_level::ExpandedOverworldSettings {
+                records: std::array::from_fn(|_| {
+                    lm_profile::smw_us_v1_default_special_expanded_settings_record()
+                }),
+            }
+        }
+        Err(error) => {
+            return Err(format!(
+                "could not load overworld graphics settings: {error}"
+            ));
+        }
+    };
     let blank = IndexedTile::new([0; IndexedTile::PIXEL_COUNT]);
     let mut cache = vec![blank.clone(); NATIVE_SPRITE_CACHE_TILES];
     for (submap, record) in settings.records.iter().enumerate() {
@@ -1022,7 +1487,7 @@ fn load_native_graphics_cache_slot(
     start: usize,
     capacity: usize,
 ) -> Result<(), String> {
-    if file_number == 0x7f {
+    if file_number == 0x7f || file_number >= graphics_layout.pointers.entries {
         return Ok(());
     }
     let mut tiles = project
@@ -1814,8 +2279,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn synthetic_main_overworld_edit_undo_fill_validation_and_commit() {
+    fn synthetic_main_overworld_workspace() -> (lm_app::AppState, super::MainLayer2Workspace) {
         let mut bytes = vec![0xff_u8; 0x80_000];
         bytes[0x7fc0..0x7fd5].copy_from_slice(b"SUPER MARIOWORLD     ");
         bytes[0x7fd5] = 0x20; // LoROM
@@ -1866,6 +2330,9 @@ mod tests {
             player_starts_revision: 0,
             warps: None,
             event_numbers: None,
+            baseline_event_reveals: None,
+            event_reveals: None,
+            event_reveals_revision: 0,
             palette: lm_graphics::Palette {
                 colors: vec![lm_graphics::Bgr555(0); 256],
             },
@@ -1887,6 +2354,20 @@ mod tests {
             gfx1c_override: None,
             gfx1d_override: None,
             gfx1e_override: None,
+            baseline_overworld_settings: lm_level::ExpandedOverworldSettings {
+                records: std::array::from_fn(|_| {
+                    lm_profile::smw_us_v1_default_special_expanded_settings_record()
+                }),
+            },
+            overworld_settings: lm_level::ExpandedOverworldSettings {
+                records: std::array::from_fn(|_| {
+                    lm_profile::smw_us_v1_default_special_expanded_settings_record()
+                }),
+            },
+            overworld_settings_installed: false,
+            overworld_settings_revision: 0,
+            exgfx_overrides: std::collections::BTreeMap::new(),
+            active_vram_submap: 0,
             gfx_revision: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -1913,8 +2394,15 @@ mod tests {
                 animation_options_layout_supported: true,
                 animation_lightning_unused_low_bit: true,
                 global_animation: None,
+                layer3_border: None,
             },
         };
+        (app, workspace)
+    }
+
+    #[test]
+    fn synthetic_main_overworld_edit_undo_fill_validation_and_commit() {
+        let (mut app, workspace) = synthetic_main_overworld_workspace();
         let mut editor = super::RomOverworldEditor::default();
         editor.main_layer2_workspace = Some(workspace);
 
@@ -2380,6 +2868,182 @@ mod tests {
         assert_eq!(
             &lightning.selectors[..8],
             &[0xa9, 0xf7, 0x20, 0x82, 0xf8, 0xd0, 0x5f, 0xac]
+        );
+    }
+
+    #[test]
+    fn exgfx_bypass_resolves_staged_per_submap_and_preserves_vanilla_others() {
+        let project = Project::new(RomImage::from_bytes(vec![0; 0x80_000]).unwrap());
+        let layout = lm_profile::smw_us_v1_vanilla_graphics_layout();
+        let vanilla_tile = IndexedTile::new([1; IndexedTile::PIXEL_COUNT]);
+        let baseline = vec![vanilla_tile.clone(); 512];
+        let mut settings = lm_level::ExpandedOverworldSettings {
+            records: std::array::from_fn(|_| {
+                lm_profile::smw_us_v1_default_special_expanded_settings_record()
+            }),
+        };
+        let mut header = lm_level::ExpandedLevelHeader::from(&settings.records[1]);
+        let mut bypass = header.super_graphics_bypass();
+        bypass.enabled = true;
+        bypass.foreground_background[0] = 0x104; // FG1 -> VRAM 0x000 (low half)
+        bypass.foreground_background[1] = 0x07f; // unchanged
+        bypass.foreground_background[3] = 0x106; // FG3 -> VRAM 0x180 (high half, | 8)
+        header.set_super_graphics_bypass(bypass).unwrap();
+        settings.records[1] = lm_level::ExpandedLevelSettingsRecord::from(header);
+
+        let mut staged = std::collections::BTreeMap::new();
+        staged.insert(
+            0x104,
+            vec![IndexedTile::new([3; IndexedTile::PIXEL_COUNT]); 128],
+        );
+        let mut fg3_pixels = [0u8; IndexedTile::PIXEL_COUNT];
+        fg3_pixels[0] = 0; // stays transparent
+        fg3_pixels[1] = 5; // becomes 5 | 8 = 13
+        staged.insert(0x106, vec![IndexedTile::new(fg3_pixels); 128]);
+
+        let sub0 = super::resolve_submap_bg_vram(
+            &project,
+            layout,
+            lm_rom::Mapper::LoRom,
+            &baseline,
+            &settings,
+            0,
+            &staged,
+        );
+        assert_eq!(sub0[0].pixels()[0], 1);
+        assert_eq!(sub0[0x180].pixels()[1], 1);
+
+        let sub1 = super::resolve_submap_bg_vram(
+            &project,
+            layout,
+            lm_rom::Mapper::LoRom,
+            &baseline,
+            &settings,
+            1,
+            &staged,
+        );
+        assert_eq!(sub1[0].pixels()[0], 3);
+        assert_eq!(sub1[0x80].pixels()[0], 1); // 0x7f unchanged
+        assert_eq!(sub1[0x180].pixels()[0], 0);
+        assert_eq!(sub1[0x180].pixels()[1], 13);
+    }
+
+    #[test]
+    fn stripe_decoder_and_layer3_border_composite_honor_flips_and_blank_sentinel() {
+        // Literal command at VRAM $5000: 2 words (byte_len=4 -> raw_len=3):
+        //   word 0 = tile 1, palette 2 (0x0801)
+        //   word 1 = blank sentinel (0x38fc)
+        // RLE command at VRAM $5002: 2 words (byte_len=4 -> raw_len=2, rle=0x40):
+        //   word = tile 1, palette 2, x_flip (0x4801)
+        // Terminator: 0xff
+        let mut bytes = vec![0u8; 0x8000];
+        let stream: [u8; 15] = [
+            0x50, 0x00, 0x00, 0x03, 0x01, 0x08, 0xfc, 0x38, 0x50, 0x02, 0x40, 0x02, 0x01, 0x48,
+            0xff,
+        ];
+        bytes[0x100..0x100 + stream.len()].copy_from_slice(&stream);
+        let rom = RomImage::from_bytes(bytes).unwrap();
+        let tilemap = super::decode_stripe_tilemap_to_vram5000(&rom, 0x100).unwrap();
+        assert_eq!(tilemap[0], 0x0801);
+        assert_eq!(tilemap[1], 0x38fc);
+        assert_eq!(tilemap[2], 0x4801);
+        assert_eq!(tilemap[3], 0x4801);
+
+        let mut tile1_pixels = [0u8; IndexedTile::PIXEL_COUNT];
+        tile1_pixels[0] = 2; // top-left pixel = color index 2 in palette 2 -> CGRAM 10
+        let mut tiles = vec![IndexedTile::new([0; IndexedTile::PIXEL_COUNT]); 4];
+        tiles[1] = IndexedTile::new(tile1_pixels);
+        let mut colors = vec![lm_graphics::Bgr555(0); 256];
+        colors[10] = lm_graphics::Bgr555(0x001f); // pure red
+        let palette = lm_graphics::Palette { colors };
+        let bg = lm_render::Rgba {
+            red: 10,
+            green: 20,
+            blue: 30,
+            alpha: 255,
+        };
+        let mut frame = vec![bg; 256 * 224];
+        let border = crate::overworld_editor_render::OverworldLayer3Border { tilemap, tiles };
+        crate::overworld_editor_render::composite_layer3_border_onto_viewport(
+            &mut frame, &border, &palette,
+        );
+        // Tile 0 (x=0,y=0) -> red
+        assert_eq!(frame[0].red, 255);
+        assert_eq!(frame[0].green, 0);
+        // Tile 1 (blank sentinel 0x38fc) -> untouched bg
+        assert_eq!(frame[8], bg);
+        // Tile 2 (x_flip) -> top-left moves to x=16+7=23
+        assert_eq!(frame[16], bg);
+        assert_eq!(frame[23].red, 255);
+    }
+
+    #[test]
+    fn mapper_offsets_and_search_ranges_shift_for_exlorom_and_keep_sa1() {
+        assert_eq!(
+            super::mapper_rom_offset(lm_rom::Mapper::LoRom, 0x06_77df),
+            0x06_77df
+        );
+        assert_eq!(
+            super::mapper_rom_offset(lm_rom::Mapper::Sa1, 0x06_77df),
+            0x06_77df
+        );
+        assert_eq!(
+            super::mapper_rom_offset(lm_rom::Mapper::ExLoRom, 0x06_77df),
+            0x46_77df
+        );
+        let ex_reveal = super::event_reveal_locator_for_mapper(lm_rom::Mapper::ExLoRom);
+        assert_eq!(ex_reveal.mapper, lm_rom::Mapper::ExLoRom);
+        assert_eq!(
+            ex_reveal.source_operand_offset,
+            0x40_0000 + lm_profile::SMW_US_V1_OVERWORLD_EVENT_SOURCE_OPERAND_OFFSET
+        );
+        assert_eq!(
+            super::default_main_search_range_for_mapper(lm_rom::Mapper::ExLoRom, 0x60_0000),
+            ("480000".into(), "600000".into())
+        );
+        assert_eq!(
+            super::default_main_search_range_for_mapper(lm_rom::Mapper::Sa1, 0x20_0000),
+            ("80000".into(), "200000".into())
+        );
+    }
+
+    #[test]
+    fn event_reveal_edit_updates_dirty_state_and_recovery_generation() {
+        let mut editor = super::super::RomOverworldEditor::default();
+        let (app, mut workspace) = synthetic_main_overworld_workspace();
+        let table = lm_overworld::EventRevealTable {
+            entries: vec![lm_overworld::EventReveal {
+                source_tile: 0x001,
+                destination_tile: lm_overworld::encode_main_overworld_event_tile_index(10, 12)
+                    .unwrap()
+                    << 1,
+            }],
+        };
+        workspace.baseline_event_reveals = Some(table.clone());
+        workspace.event_reveals = Some(table);
+        editor.main_layer2_workspace = Some(workspace);
+        assert!(!editor.has_staged_changes());
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            super::super::push_main_undo(ws);
+            ws.event_reveals.as_mut().unwrap().entries[0].source_tile = 0x042;
+            ws.event_reveals_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+        editor.undo_main_overworld();
+        assert!(!editor.has_staged_changes());
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .event_reveals
+                .as_ref()
+                .unwrap()
+                .entries[0]
+                .source_tile,
+            0x001
         );
     }
 }

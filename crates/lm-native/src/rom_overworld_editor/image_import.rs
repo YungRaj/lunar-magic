@@ -130,6 +130,8 @@ pub(super) struct ImageImportForm {
     pub(super) key_outer_bg: bool,
     pub(super) key_tolerance: u8,
     pub(super) protect_marquee: bool,
+    pub(super) save_to_exgfx: bool,
+    pub(super) exgfx_base_file: String,
     pub(super) last_summary: Option<String>,
 }
 
@@ -146,6 +148,8 @@ impl Default for ImageImportForm {
             key_outer_bg: false,
             key_tolerance: 32,
             protect_marquee: false,
+            save_to_exgfx: false,
+            exgfx_base_file: String::new(),
             last_summary: None,
         }
     }

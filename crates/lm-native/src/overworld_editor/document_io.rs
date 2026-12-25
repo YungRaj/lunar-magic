@@ -61,6 +61,7 @@ pub(super) fn pending_from_loaded(loaded: LoadedDocument) -> Result<PendingOpen,
             animation_options_layout_supported: false,
             animation_lightning_unused_low_bit: true,
             global_animation: None,
+            layer3_border: None,
         },
         maximum_records: "32".into(),
     })

@@ -20,7 +20,7 @@ use lm_overworld::{
 };
 
 use lm_project::{CompleteOverworldFile, CompleteOverworldShape};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn composed_storage_tile(
     rect: egui::Rect,
@@ -193,6 +193,7 @@ enum MapPaintTool {
     NativeSprite,
     RouteSource,
     RouteDestination,
+    EventReveal,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -356,6 +357,9 @@ struct MainOverworldSnapshot {
     gfx1c_override: Option<Vec<lm_graphics::IndexedTile>>,
     gfx1d_override: Option<Vec<lm_graphics::IndexedTile>>,
     gfx1e_override: Option<Vec<lm_graphics::IndexedTile>>,
+    overworld_settings: lm_level::ExpandedOverworldSettings,
+    exgfx_overrides: BTreeMap<u16, Vec<lm_graphics::IndexedTile>>,
+    event_reveals: Option<lm_overworld::EventRevealTable>,
 }
 
 struct MainLayer2Workspace {
@@ -369,6 +373,9 @@ struct MainLayer2Workspace {
     player_starts_revision: u64,
     warps: Option<lm_overworld::OverworldWarpLinkTable>,
     event_numbers: Option<lm_overworld::EventNumberMap>,
+    baseline_event_reveals: Option<lm_overworld::EventRevealTable>,
+    event_reveals: Option<lm_overworld::EventRevealTable>,
+    event_reveals_revision: u64,
     palette: Palette,
     palette_overrides: [Option<Palette>; 7],
     palette_revision: u64,
@@ -383,9 +390,31 @@ struct MainLayer2Workspace {
     gfx1c_override: Option<Vec<lm_graphics::IndexedTile>>,
     gfx1d_override: Option<Vec<lm_graphics::IndexedTile>>,
     gfx1e_override: Option<Vec<lm_graphics::IndexedTile>>,
+    baseline_overworld_settings: lm_level::ExpandedOverworldSettings,
+    overworld_settings: lm_level::ExpandedOverworldSettings,
+    overworld_settings_installed: bool,
+    overworld_settings_revision: u64,
+    exgfx_overrides: BTreeMap<u16, Vec<lm_graphics::IndexedTile>>,
+    active_vram_submap: usize,
     gfx_revision: u64,
     undo_stack: Vec<MainOverworldSnapshot>,
     redo_stack: Vec<MainOverworldSnapshot>,
+}
+
+impl MainLayer2Workspace {
+    fn has_non_path_changes(&self) -> bool {
+        self.controller.is_modified()
+            || self.layer1 != self.baseline_layer1
+            || self.layer1_map16 != self.baseline_layer1_map16
+            || self.player_starts != self.baseline_player_starts
+            || self.palette_overrides.iter().any(Option::is_some)
+            || self.gfx1c_override.is_some()
+            || self.gfx1d_override.is_some()
+            || self.gfx1e_override.is_some()
+            || self.overworld_settings != self.baseline_overworld_settings
+            || !self.exgfx_overrides.is_empty()
+            || self.event_reveals != self.baseline_event_reveals
+    }
 }
 
 struct MainPathLinkForm {
@@ -491,6 +520,13 @@ pub(crate) struct RomOverworldEditor {
     tile_clipboard: Option<TileClipboard>,
     dragging_player_start: Option<usize>,
     selected_palette_color: usize,
+    exgfx_form_submap: Option<usize>,
+    exgfx_form_slots: [String; 6],
+    show_event_reveal_overlays: bool,
+    preview_event_reveals_up_to: bool,
+    selected_event_reveal: usize,
+    event_reveal_source: String,
+    event_reveal_loaded: Option<usize>,
     pending_subeditor: Option<OverworldSubeditor>,
     image_import: image_import::ImageImportForm,
     image_loader: DocumentLoader,
@@ -501,6 +537,7 @@ pub(crate) struct RomOverworldEditor {
     raw_texture: Option<egui::TextureHandle>,
     hide_layer1: bool,
     hide_layer2: bool,
+    hide_layer3_border: bool,
     show_event_tiles: bool,
     show_grid: bool,
     hide_routes: bool,
@@ -574,15 +611,7 @@ impl RomOverworldEditor {
         if workspace.controller.revision() != app.project_revision() {
             return Err("stale playable main-overworld workspace cannot be recovered".into());
         }
-        let terrain = if workspace.controller.is_modified()
-            || workspace.layer1 != workspace.baseline_layer1
-            || workspace.layer1_map16 != workspace.baseline_layer1_map16
-            || workspace.player_starts != workspace.baseline_player_starts
-            || workspace.palette_overrides.iter().any(Option::is_some)
-            || workspace.gfx1c_override.is_some()
-            || workspace.gfx1d_override.is_some()
-            || workspace.gfx1e_override.is_some()
-        {
+        let terrain = if workspace.has_non_path_changes() {
             Some(overworld_mutation_from_command(
                 app,
                 self.prepare_main_layer2_commit()?,
@@ -618,27 +647,22 @@ impl RomOverworldEditor {
             );
         }
         let workspace = self.main_layer2_workspace.as_ref()?;
-        (workspace.controller.is_modified()
-            || workspace.layer1 != workspace.baseline_layer1
-            || workspace.paths != workspace.original_paths
-            || workspace.layer1_map16 != workspace.baseline_layer1_map16
-            || workspace.player_starts != workspace.baseline_player_starts
-            || workspace.palette_overrides.iter().any(Option::is_some)
-            || workspace.gfx1c_override.is_some()
-            || workspace.gfx1d_override.is_some()
-            || workspace.gfx1e_override.is_some())
-        .then(|| {
-            app.project_revision().wrapping_mul(0x5899_65cc_7537_4cc3)
-                ^ workspace.controller.revision().rotate_left(19)
-                ^ workspace.controller.edit_revision().rotate_left(7)
-                ^ workspace.layer1_revision.rotate_left(29)
-                ^ workspace.paths_revision.rotate_left(43)
-                ^ workspace.layer1_map16_revision.rotate_left(11)
-                ^ workspace.player_starts_revision.rotate_left(53)
-                ^ workspace.palette_revision.rotate_left(37)
-                ^ workspace.gfx_revision.rotate_left(59)
-                ^ 0x4f57_4c32_0000_0000
-        })
+        (workspace.has_non_path_changes() || workspace.paths != workspace.original_paths).then(
+            || {
+                app.project_revision().wrapping_mul(0x5899_65cc_7537_4cc3)
+                    ^ workspace.controller.revision().rotate_left(19)
+                    ^ workspace.controller.edit_revision().rotate_left(7)
+                    ^ workspace.layer1_revision.rotate_left(29)
+                    ^ workspace.paths_revision.rotate_left(43)
+                    ^ workspace.layer1_map16_revision.rotate_left(11)
+                    ^ workspace.player_starts_revision.rotate_left(53)
+                    ^ workspace.palette_revision.rotate_left(37)
+                    ^ workspace.gfx_revision.rotate_left(59)
+                    ^ workspace.overworld_settings_revision.rotate_left(17)
+                    ^ workspace.event_reveals_revision.rotate_left(47)
+                    ^ 0x4f57_4c32_0000_0000
+            },
+        )
     }
 
     pub(crate) fn staged_recovery_snapshot(
@@ -653,15 +677,7 @@ impl RomOverworldEditor {
             .main_layer2_workspace
             .as_ref()
             .ok_or("overworld workspace is closed")?;
-        let terrain_mutation = if workspace.controller.is_modified()
-            || workspace.layer1 != workspace.baseline_layer1
-            || workspace.layer1_map16 != workspace.baseline_layer1_map16
-            || workspace.player_starts != workspace.baseline_player_starts
-            || workspace.palette_overrides.iter().any(Option::is_some)
-            || workspace.gfx1c_override.is_some()
-            || workspace.gfx1d_override.is_some()
-            || workspace.gfx1e_override.is_some()
-        {
+        let terrain_mutation = if workspace.has_non_path_changes() {
             let command = self.prepare_main_layer2_commit()?;
             Some(overworld_mutation_from_command(app, command)?)
         } else {
@@ -710,14 +726,7 @@ impl RomOverworldEditor {
             .main_layer2_workspace
             .as_ref()
             .is_some_and(|workspace| {
-                workspace.controller.is_modified()
-                    || workspace.layer1 != workspace.baseline_layer1
-                    || workspace.paths != workspace.original_paths
-                    || workspace.layer1_map16 != workspace.baseline_layer1_map16
-                    || workspace.player_starts != workspace.baseline_player_starts
-                    || workspace.palette_overrides.iter().any(Option::is_some)
-                    || workspace.gfx1c_override.is_some()
-                    || workspace.gfx1d_override.is_some()
+                workspace.has_non_path_changes() || workspace.paths != workspace.original_paths
             })
     }
 
@@ -729,14 +738,7 @@ impl RomOverworldEditor {
             .main_layer2_workspace
             .as_ref()
             .ok_or("overworld workspace is closed")?;
-        let terrain = workspace.controller.is_modified()
-            || workspace.layer1 != workspace.baseline_layer1
-            || workspace.layer1_map16 != workspace.baseline_layer1_map16
-            || workspace.player_starts != workspace.baseline_player_starts
-            || workspace.palette_overrides.iter().any(Option::is_some)
-            || workspace.gfx1c_override.is_some()
-            || workspace.gfx1d_override.is_some()
-            || workspace.gfx1e_override.is_some();
+        let terrain = workspace.has_non_path_changes();
         let paths = workspace.paths != workspace.original_paths;
         match (terrain, paths) {
             (true, false) => self
@@ -911,15 +913,7 @@ impl RomOverworldEditor {
         let modified = self
             .main_layer2_workspace
             .as_ref()
-            .is_some_and(|workspace| {
-                workspace.controller.is_modified()
-                    || workspace.layer1 != workspace.baseline_layer1
-                    || workspace.layer1_map16 != workspace.baseline_layer1_map16
-                    || workspace.player_starts != workspace.baseline_player_starts
-                    || workspace.palette_overrides.iter().any(Option::is_some)
-                    || workspace.gfx1c_override.is_some()
-                    || workspace.gfx1d_override.is_some()
-            });
+            .is_some_and(MainLayer2Workspace::has_non_path_changes);
         let mut path_command = None;
         let wide = ui.available_width() >= 900.0;
         if wide {
@@ -945,7 +939,9 @@ impl RomOverworldEditor {
                             self.main_layer1_map16_definition_editor(ui, stale);
                         }
                         self.main_submap_palette_editor(ui, stale);
+                        self.main_submap_exgfx_bypass_controls(ui, stale);
                         self.main_image_import_controls(ui, stale);
+                        self.main_event_reveal_controls(ui, stale);
                         self.main_player_start_controls(ui, stale);
                     },
                 );
@@ -958,7 +954,9 @@ impl RomOverworldEditor {
                 self.main_layer1_map16_definition_editor(ui, stale);
             }
             self.main_submap_palette_editor(ui, stale);
+            self.main_submap_exgfx_bypass_controls(ui, stale);
             self.main_image_import_controls(ui, stale);
+            self.main_event_reveal_controls(ui, stale);
             self.main_player_start_controls(ui, stale);
         }
         self.main_subeditor_launcher(ui);
@@ -1424,6 +1422,11 @@ impl RomOverworldEditor {
                     || self.direct_tile_rendered_map != Some(self.composed_map)
                 {
                     let map = self.composed_map;
+                    if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        && workspace.active_vram_submap != map
+                    {
+                        sync_main_gfx_overrides(workspace, map);
+                    }
                     let palette_row = self.direct_tile_palette;
                     self.direct_tile_texture =
                         self.main_layer2_workspace.as_ref().and_then(|workspace| {
@@ -2555,6 +2558,17 @@ impl RomOverworldEditor {
                 self.hide_layer2 = !show_l2;
                 self.rendered_key = None;
             }
+            if !self.composed_main_overview {
+                let mut show_l3 = !self.hide_layer3_border;
+                if ui
+                    .checkbox(&mut show_l3, "Border")
+                    .on_hover_text("Show Layer 3 overworld border/HUD tilemap in 256x224 viewport")
+                    .changed()
+                {
+                    self.hide_layer3_border = !show_l3;
+                    self.rendered_key = None;
+                }
+            }
             if ui
                 .checkbox(&mut self.show_event_tiles, "Events")
                 .on_hover_text("Show Layer 1 event-reveal staging tiles ($97–$BB)")
@@ -2638,6 +2652,10 @@ impl RomOverworldEditor {
                 MapPaintTool::RouteDestination,
                 ow_text(catalog, Key::RomOverworldToolRouteDestination),
             );
+            ui.selectable_value(&mut self.paint_tool, MapPaintTool::EventReveal, "Event dst")
+                .on_hover_text(
+                    "Click canvas to move the selected event reveal 6x6 destination anchor",
+                );
         });
         let Some(texture) = self.texture.clone() else {
             ui.spinner();
@@ -2870,9 +2888,33 @@ impl RomOverworldEditor {
                             self.main_path.one_way = false;
                         }
                     }
+                    MapPaintTool::EventReveal if !stale && primary_clicked => {
+                        let ev_x = u8::try_from(raw_storage.0 % 64).unwrap_or(0);
+                        let ev_y = if raw_storage.0 >= 64 {
+                            u8::try_from(raw_storage.1 + 64).unwrap_or(64)
+                        } else {
+                            u8::try_from(raw_storage.1).unwrap_or(0)
+                        };
+                        if let Some(packed) =
+                            lm_overworld::encode_main_overworld_event_tile_index(ev_x, ev_y)
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                            && let Some(table) = workspace.event_reveals.as_ref()
+                            && self.selected_event_reveal < table.entries.len()
+                        {
+                            let dest = packed << 1;
+                            if table.entries[self.selected_event_reveal].destination_tile != dest {
+                                push_main_undo(workspace);
+                                let table = workspace.event_reveals.as_mut().expect("checked");
+                                table.entries[self.selected_event_reveal].destination_tile = dest;
+                                workspace.event_reveals_revision =
+                                    workspace.event_reveals_revision.wrapping_add(1);
+                            }
+                        }
+                    }
                     MapPaintTool::NativeSprite
                     | MapPaintTool::RouteSource
                     | MapPaintTool::RouteDestination
+                    | MapPaintTool::EventReveal
                     | MapPaintTool::Brush
                     | MapPaintTool::Rectangle
                     | MapPaintTool::Fill
@@ -3156,6 +3198,95 @@ impl RomOverworldEditor {
                             egui::Stroke::new(1.5, egui::Color32::BLACK),
                         );
                     }
+                }
+            }
+        }
+        if (self.show_event_reveal_overlays
+            || self.preview_event_reveals_up_to
+            || self.paint_tool == MapPaintTool::EventReveal)
+            && let Some(reveals) = self
+                .main_layer2_workspace
+                .as_ref()
+                .and_then(|w| w.event_reveals.as_ref())
+        {
+            let font = egui::FontId::monospace((8.5 * scale_x.min(scale_y)).clamp(7.0, 12.0));
+            for (index, entry) in reveals.entries.iter().enumerate() {
+                let Some((ex, ey)) = lm_overworld::decode_main_overworld_event_tile_index(
+                    entry.destination_tile >> 1,
+                ) else {
+                    continue;
+                };
+                let same_plane = (self.composed_map == 0) == (ey < 64);
+                let wx = usize::from(ex) * 8;
+                let wy = usize::from(ey % 64) * 8;
+                let Some(top_left) = world_pixel_pos(same_plane, wx, wy) else {
+                    continue;
+                };
+                let rect =
+                    egui::Rect::from_min_size(top_left, egui::vec2(48.0 * scale_x, 48.0 * scale_y));
+                if !playfield.intersects(rect) {
+                    continue;
+                }
+                if index == self.selected_event_reveal {
+                    painter.rect_filled(
+                        rect,
+                        0.0,
+                        egui::Color32::from_rgba_unmultiplied(255, 80, 210, 56),
+                    );
+                    painter.rect_stroke(
+                        rect,
+                        0.0,
+                        egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 110, 230)),
+                        egui::StrokeKind::Inside,
+                    );
+                    let label = format!("E{index:02X} S:{:03X}", entry.source_tile);
+                    let galley = painter.layout_no_wrap(label, font.clone(), egui::Color32::WHITE);
+                    let badge = egui::Rect::from_min_size(
+                        rect.min + egui::vec2(2.0, 2.0),
+                        galley.size() + egui::vec2(4.0, 2.0),
+                    );
+                    painter.rect_filled(
+                        badge,
+                        2.0,
+                        egui::Color32::from_rgba_unmultiplied(110, 15, 95, 220),
+                    );
+                    painter.galley(
+                        badge.min + egui::vec2(2.0, 1.0),
+                        galley,
+                        egui::Color32::WHITE,
+                    );
+                } else if self.preview_event_reveals_up_to && index < self.selected_event_reveal {
+                    painter.rect_filled(
+                        rect,
+                        0.0,
+                        egui::Color32::from_rgba_unmultiplied(60, 220, 255, 42),
+                    );
+                    painter.rect_stroke(
+                        rect,
+                        0.0,
+                        egui::Stroke::new(
+                            1.0,
+                            egui::Color32::from_rgba_unmultiplied(80, 230, 255, 160),
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                } else if self.show_event_reveal_overlays {
+                    painter.rect_stroke(
+                        rect,
+                        0.0,
+                        egui::Stroke::new(
+                            1.0,
+                            egui::Color32::from_rgba_unmultiplied(255, 180, 255, 110),
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.text(
+                        rect.min + egui::vec2(3.0, 2.0),
+                        egui::Align2::LEFT_TOP,
+                        format!("{index:02X}"),
+                        font.clone(),
+                        egui::Color32::from_rgba_unmultiplied(255, 210, 255, 200),
+                    );
                 }
             }
         }
@@ -3610,7 +3741,8 @@ impl RomOverworldEditor {
                 | MapPaintTool::Marquee
                 | MapPaintTool::NativeSprite
                 | MapPaintTool::RouteSource
-                | MapPaintTool::RouteDestination => {}
+                | MapPaintTool::RouteDestination
+                | MapPaintTool::EventReveal => {}
             }
         }
         if let Some((drag, destination)) = native_sprite_group_destination
@@ -3893,6 +4025,7 @@ impl RomOverworldEditor {
         overworld_editor_render::ComposedOverworldRenderOptions {
             show_layer1: !self.hide_layer1,
             show_layer2: !self.hide_layer2,
+            show_layer3_border: !self.hide_layer3_border,
             show_event_tiles: self.show_event_tiles,
             submap: self.composed_map,
             animation_substeps: (!self.animation_preview_paused).then_some(
@@ -3903,6 +4036,12 @@ impl RomOverworldEditor {
     }
 
     fn refresh_main_layer2_texture(&mut self, context: &egui::Context) {
+        let map = self.composed_map;
+        if let Some(workspace) = self.main_layer2_workspace.as_mut()
+            && workspace.active_vram_submap != map
+        {
+            sync_main_gfx_overrides(workspace, map);
+        }
         let Some(workspace) = self.main_layer2_workspace.as_ref() else {
             return;
         };
@@ -3922,6 +4061,7 @@ impl RomOverworldEditor {
             ^ workspace.layer1_map16_revision.rotate_left(13)
             ^ workspace.palette_revision.rotate_left(25)
             ^ workspace.gfx_revision.rotate_left(53)
+            ^ workspace.overworld_settings_revision.rotate_left(17)
             ^ (options.animation_substeps.unwrap_or(0) as u64).rotate_left(41)
             ^ ((self.composed_main_camera_x as u64) << 48)
             ^ ((self.composed_main_camera_y as u64) << 16);
@@ -3972,6 +4112,12 @@ impl RomOverworldEditor {
     }
 
     fn refresh_raw_layer2_texture(&mut self, context: &egui::Context) {
+        let map = self.composed_map;
+        if let Some(workspace) = self.main_layer2_workspace.as_mut()
+            && workspace.active_vram_submap != map
+        {
+            sync_main_gfx_overrides(workspace, map);
+        }
         let Some(workspace) = self.main_layer2_workspace.as_ref() else {
             return;
         };
@@ -3979,7 +4125,8 @@ impl RomOverworldEditor {
             workspace.controller.revision(),
             workspace.controller.edit_revision()
                 ^ workspace.palette_revision.rotate_left(31)
-                ^ workspace.gfx_revision.rotate_left(53),
+                ^ workspace.gfx_revision.rotate_left(53)
+                ^ workspace.overworld_settings_revision.rotate_left(17),
             self.composed_map,
         );
         if self.raw_rendered_key == Some(key) {
@@ -4021,6 +4168,7 @@ impl RomOverworldEditor {
                         ^ workspace.layer1_map16_revision.rotate_left(17)
                         ^ workspace.palette_revision.rotate_left(41)
                         ^ workspace.gfx_revision.rotate_left(53)
+                        ^ workspace.overworld_settings_revision.rotate_left(17)
                 })
             },
             |workspace| workspace.controller.revision(),
@@ -4493,15 +4641,33 @@ impl RomOverworldEditor {
                 workspace.palette_overrides = previous.palette_overrides;
                 workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
             }
+            let mut gfx_changed = false;
             if workspace.gfx1c_override != previous.gfx1c_override
                 || workspace.gfx1d_override != previous.gfx1d_override
                 || workspace.gfx1e_override != previous.gfx1e_override
+                || workspace.exgfx_overrides != previous.exgfx_overrides
             {
                 workspace.gfx1c_override = previous.gfx1c_override;
                 workspace.gfx1d_override = previous.gfx1d_override;
                 workspace.gfx1e_override = previous.gfx1e_override;
-                sync_main_gfx_overrides(workspace);
+                workspace.exgfx_overrides = previous.exgfx_overrides;
                 workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+                gfx_changed = true;
+            }
+            if workspace.overworld_settings != previous.overworld_settings {
+                workspace.overworld_settings = previous.overworld_settings;
+                workspace.overworld_settings_revision =
+                    workspace.overworld_settings_revision.wrapping_add(1);
+                self.exgfx_form_submap = None;
+                gfx_changed = true;
+            }
+            if workspace.event_reveals != previous.event_reveals {
+                workspace.event_reveals = previous.event_reveals;
+                workspace.event_reveals_revision = workspace.event_reveals_revision.wrapping_add(1);
+                self.event_reveal_loaded = None;
+            }
+            if gfx_changed {
+                sync_main_gfx_overrides(workspace, self.composed_map);
             }
             workspace.redo_stack.push(current);
             if workspace.redo_stack.len() > MAIN_OVERWORLD_UNDO_LIMIT {
@@ -4547,15 +4713,33 @@ impl RomOverworldEditor {
                 workspace.palette_overrides = next.palette_overrides;
                 workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
             }
+            let mut gfx_changed = false;
             if workspace.gfx1c_override != next.gfx1c_override
                 || workspace.gfx1d_override != next.gfx1d_override
                 || workspace.gfx1e_override != next.gfx1e_override
+                || workspace.exgfx_overrides != next.exgfx_overrides
             {
                 workspace.gfx1c_override = next.gfx1c_override;
                 workspace.gfx1d_override = next.gfx1d_override;
                 workspace.gfx1e_override = next.gfx1e_override;
-                sync_main_gfx_overrides(workspace);
+                workspace.exgfx_overrides = next.exgfx_overrides;
                 workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+                gfx_changed = true;
+            }
+            if workspace.overworld_settings != next.overworld_settings {
+                workspace.overworld_settings = next.overworld_settings;
+                workspace.overworld_settings_revision =
+                    workspace.overworld_settings_revision.wrapping_add(1);
+                self.exgfx_form_submap = None;
+                gfx_changed = true;
+            }
+            if workspace.event_reveals != next.event_reveals {
+                workspace.event_reveals = next.event_reveals;
+                workspace.event_reveals_revision = workspace.event_reveals_revision.wrapping_add(1);
+                self.event_reveal_loaded = None;
+            }
+            if gfx_changed {
+                sync_main_gfx_overrides(workspace, self.composed_map);
             }
             workspace.undo_stack.push(current);
             if workspace.undo_stack.len() > MAIN_OVERWORLD_UNDO_LIMIT {
@@ -4803,7 +4987,10 @@ impl RomOverworldEditor {
 
     fn main_image_import_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
         let has_custom_gfx = self.main_layer2_workspace.as_ref().is_some_and(|w| {
-            w.gfx1c_override.is_some() || w.gfx1d_override.is_some() || w.gfx1e_override.is_some()
+            w.gfx1c_override.is_some()
+                || w.gfx1d_override.is_some()
+                || w.gfx1e_override.is_some()
+                || !w.exgfx_overrides.is_empty()
         });
         let busy = self.image_loader.is_running() || self.transfer_busy();
         egui::CollapsingHeader::new("Import image & theme (PNG/JPG/BMP)")
@@ -4899,6 +5086,22 @@ impl RomOverworldEditor {
                         .on_hover_text("Draw a Layer 2 Marquee box around a hero castle/logo to lock its tiles from being merged");
                     }
                     ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(
+                            &mut self.image_import.save_to_exgfx,
+                            "Save to submap ExGFX slot",
+                        )
+                        .on_hover_text("Enable per-submap Super GFX bypass instead of overwriting global GFX1C/1D/1E");
+                        if self.image_import.save_to_exgfx {
+                            let default_base = format!("{:03X}", 0x100 + self.composed_map * 4);
+                            ui.label("Base:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.image_import.exgfx_base_file)
+                                    .desired_width(48.0)
+                                    .hint_text(default_base),
+                            );
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button("Choose image…").clicked()
                             && let Some(path) = crate::dialogs::choose_overworld_image()
                         {
@@ -4919,7 +5122,8 @@ impl RomOverworldEditor {
                             workspace.gfx1c_override = None;
                             workspace.gfx1d_override = None;
                             workspace.gfx1e_override = None;
-                            sync_main_gfx_overrides(workspace);
+                            workspace.exgfx_overrides.clear();
+                            sync_main_gfx_overrides(workspace, self.composed_map);
                             workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
                             self.image_import.last_summary = None;
                             self.rendered_key = None;
@@ -4993,24 +5197,68 @@ impl RomOverworldEditor {
                 protected_rect,
             )?
         };
+        let exgfx_base = if self.image_import.save_to_exgfx {
+            let trimmed = self.image_import.exgfx_base_file.trim();
+            let base = if trimmed.is_empty() {
+                0x100 + u16::try_from(map).unwrap_or(0) * 4
+            } else {
+                level_editor_forms::parse_hex_u16(trimmed, "ExGFX base file")?
+            };
+            if !(0x080..=0xffd).contains(&base) {
+                return Err("ExGFX base file must be in hex range 080..FFD".into());
+            }
+            Some(base)
+        } else {
+            None
+        };
         let workspace = self
             .main_layer2_workspace
             .as_mut()
             .ok_or("playable main-overworld workspace is closed")?;
         push_main_undo(workspace);
-        if let Some(gfx1c) = imported.gfx1c {
-            workspace.gfx1c_override = Some(gfx1c);
-            workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+        if let Some(base) = exgfx_base {
+            let record = workspace
+                .overworld_settings
+                .records
+                .get_mut(map)
+                .ok_or("submap index out of range")?;
+            let mut header = lm_level::ExpandedLevelHeader::from(&*record);
+            let mut bypass = header.super_graphics_bypass();
+            bypass.enabled = true;
+            for (slot_index, offset, bank_opt) in [
+                (0usize, 0u16, imported.gfx1c),
+                (1usize, 1u16, imported.gfx1d),
+                (3usize, 2u16, imported.gfx1e),
+            ] {
+                if let Some(bank) = bank_opt {
+                    let file_num = base + offset;
+                    bypass.foreground_background[slot_index] = file_num;
+                    workspace.exgfx_overrides.insert(file_num, bank);
+                    workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+                }
+            }
+            header
+                .set_super_graphics_bypass(bypass)
+                .map_err(|error| format!("invalid ExGFX bypass slot: {error:?}"))?;
+            *record = lm_level::ExpandedLevelSettingsRecord::from(header);
+            workspace.overworld_settings_revision =
+                workspace.overworld_settings_revision.wrapping_add(1);
+            self.exgfx_form_submap = None;
+        } else {
+            if let Some(gfx1c) = imported.gfx1c {
+                workspace.gfx1c_override = Some(gfx1c);
+                workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+            }
+            if let Some(gfx1d) = imported.gfx1d {
+                workspace.gfx1d_override = Some(gfx1d);
+                workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+            }
+            if let Some(gfx1e) = imported.gfx1e {
+                workspace.gfx1e_override = Some(gfx1e);
+                workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
+            }
         }
-        if let Some(gfx1d) = imported.gfx1d {
-            workspace.gfx1d_override = Some(gfx1d);
-            workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
-        }
-        if let Some(gfx1e) = imported.gfx1e {
-            workspace.gfx1e_override = Some(gfx1e);
-            workspace.gfx_revision = workspace.gfx_revision.wrapping_add(1);
-        }
-        sync_main_gfx_overrides(workspace);
+        sync_main_gfx_overrides(workspace, map);
         if let Some(palette) = imported.palette {
             workspace.palette_overrides[map] = Some(palette);
             workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
@@ -5036,6 +5284,347 @@ impl RomOverworldEditor {
         self.map16_rendered_key = None;
         self.invalidate();
         Ok(imported.summary)
+    }
+
+    fn main_submap_exgfx_bypass_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let map = self.composed_map;
+        let Some((current_bypass, installed, staged_files)) =
+            self.main_layer2_workspace.as_ref().and_then(|w| {
+                let record = w.overworld_settings.records.get(map)?;
+                let bypass = lm_level::ExpandedLevelHeader::from(record).super_graphics_bypass();
+                let staged: Vec<u16> = w.exgfx_overrides.keys().copied().collect();
+                Some((bypass, w.overworld_settings_installed, staged))
+            })
+        else {
+            return;
+        };
+        if self.exgfx_form_submap != Some(map) {
+            for (slot, file) in current_bypass.foreground_background.into_iter().enumerate() {
+                self.exgfx_form_slots[slot] = format!("{file:03X}");
+            }
+            self.exgfx_form_submap = Some(map);
+        }
+        const LABELS: [&str; 6] = [
+            "FG1 (1C)", "FG2 (1D)", "BG1 (08)", "FG3 (1E)", "BG2 (7F)", "BG3 (7F)",
+        ];
+        let title = format!("Submap {map:02X} ExGFX bypass");
+        egui::CollapsingHeader::new(title)
+            .id_salt("main-ow-exgfx-bypass")
+            .default_open(false)
+            .show(ui, |ui| {
+                let mut enabled = current_bypass.enabled;
+                if ui
+                    .add_enabled(
+                        !stale,
+                        egui::Checkbox::new(&mut enabled, "Enable Super GFX bypass"),
+                    )
+                    .changed()
+                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    && let Some(_record) = workspace.overworld_settings.records.get_mut(map)
+                {
+                    push_main_undo(workspace);
+                    let record = &mut workspace.overworld_settings.records[map];
+                    let mut header = lm_level::ExpandedLevelHeader::from(&*record);
+                    let mut bypass = header.super_graphics_bypass();
+                    bypass.enabled = enabled;
+                    if header.set_super_graphics_bypass(bypass).is_ok() {
+                        *record = lm_level::ExpandedLevelSettingsRecord::from(header);
+                        workspace.overworld_settings_revision =
+                            workspace.overworld_settings_revision.wrapping_add(1);
+                        sync_main_gfx_overrides(workspace, map);
+                        self.direct_tile_rendered_map = None;
+                        self.map16_rendered_key = None;
+                        self.invalidate();
+                    }
+                }
+                ui.add_enabled_ui(!stale, |ui| {
+                    egui::Grid::new("main-ow-exgfx-slots-grid")
+                        .num_columns(4)
+                        .spacing([6.0, 4.0])
+                        .show(ui, |ui| {
+                            for (index, label) in LABELS.into_iter().enumerate() {
+                                ui.small(label);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.exgfx_form_slots[index])
+                                        .desired_width(44.0)
+                                        .hint_text("07F"),
+                                );
+                                if index % 2 == 1 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Apply slots").clicked() {
+                            let mut parsed = [0u16; 6];
+                            let mut err = None;
+                            for (index, text) in self.exgfx_form_slots.iter().enumerate() {
+                                match level_editor_forms::parse_hex_u16(text.trim(), LABELS[index])
+                                {
+                                    Ok(value) if value <= 0x0fff => parsed[index] = value,
+                                    Ok(_) => {
+                                        err = Some(format!(
+                                            "{} exceeds max hex value FFF",
+                                            LABELS[index]
+                                        ));
+                                        break;
+                                    }
+                                    Err(message) => {
+                                        err = Some(message);
+                                        break;
+                                    }
+                                }
+                            }
+                            if let Some(message) = err {
+                                self.error = Some(message);
+                            } else if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+                                push_main_undo(workspace);
+                                let record = &mut workspace.overworld_settings.records[map];
+                                let mut header = lm_level::ExpandedLevelHeader::from(&*record);
+                                let mut bypass = header.super_graphics_bypass();
+                                bypass.foreground_background = parsed;
+                                if let Err(error) = header.set_super_graphics_bypass(bypass) {
+                                    self.error = Some(format!("invalid ExGFX slot: {error:?}"));
+                                } else {
+                                    *record = lm_level::ExpandedLevelSettingsRecord::from(header);
+                                    workspace.overworld_settings_revision =
+                                        workspace.overworld_settings_revision.wrapping_add(1);
+                                    sync_main_gfx_overrides(workspace, map);
+                                    self.exgfx_form_submap = None;
+                                    self.direct_tile_rendered_map = None;
+                                    self.map16_rendered_key = None;
+                                    self.invalidate();
+                                }
+                            }
+                        }
+                        if ui.button("Reset defaults").clicked()
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        {
+                            push_main_undo(workspace);
+                            workspace.overworld_settings.records[map] =
+                                lm_profile::smw_us_v1_default_special_expanded_settings_record();
+                            workspace.overworld_settings_revision =
+                                workspace.overworld_settings_revision.wrapping_add(1);
+                            sync_main_gfx_overrides(workspace, map);
+                            self.exgfx_form_submap = None;
+                            self.direct_tile_rendered_map = None;
+                            self.map16_rendered_key = None;
+                            self.invalidate();
+                        }
+                    });
+                });
+                let runtime_note = if installed {
+                    "Expanded settings: installed."
+                } else {
+                    "Expanded settings: pristine (auto-installs on commit)."
+                };
+                ui.small(format!("{runtime_note} Use 07F for unchanged slot."));
+                if !staged_files.is_empty() {
+                    let list = staged_files
+                        .iter()
+                        .map(|f| format!("{f:03X}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    ui.small(format!("Staged ExGFX files: {list}"));
+                }
+            });
+    }
+
+    fn main_event_reveal_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let Some(entry_count) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.event_reveals.as_ref())
+            .map(|t| t.entries.len())
+        else {
+            return;
+        };
+        if entry_count > 0 && self.selected_event_reveal >= entry_count {
+            self.selected_event_reveal = entry_count - 1;
+            self.event_reveal_loaded = None;
+        }
+        let selected = self.selected_event_reveal;
+        let current_entry = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.event_reveals.as_ref())
+            .and_then(|t| t.entries.get(selected))
+            .copied();
+        if self.event_reveal_loaded != Some(selected)
+            && let Some(entry) = current_entry
+        {
+            self.event_reveal_source = format!("{:03X}", entry.source_tile);
+            self.event_reveal_loaded = Some(selected);
+        }
+        let title = format!("Event reveals ({entry_count} entries, $00-$77+)");
+        egui::CollapsingHeader::new(title)
+            .id_salt("main-ow-event-reveals")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut self.show_event_reveal_overlays, "Show all");
+                    ui.checkbox(&mut self.preview_event_reveals_up_to, "Preview 00..=sel")
+                        .on_hover_text(
+                            "Highlight cumulative 6x6 reveal footprints through the selected entry",
+                        );
+                });
+                if entry_count > 0 {
+                    ui.horizontal(|ui| {
+                        ui.small("Entry:");
+                        if ui.small_button("-").clicked() && self.selected_event_reveal > 0 {
+                            self.selected_event_reveal -= 1;
+                            self.event_reveal_loaded = None;
+                        }
+                        let mut sel = self.selected_event_reveal;
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut sel)
+                                    .range(0..=entry_count.saturating_sub(1))
+                                    .custom_formatter(|v, _| format!("{:02X}", v as usize)),
+                            )
+                            .changed()
+                        {
+                            self.selected_event_reveal = sel;
+                            self.event_reveal_loaded = None;
+                        }
+                        if ui.small_button("+").clicked()
+                            && self.selected_event_reveal + 1 < entry_count
+                        {
+                            self.selected_event_reveal += 1;
+                            self.event_reveal_loaded = None;
+                        }
+                        if let Some(entry) = current_entry {
+                            let dest_label = lm_overworld::decode_main_overworld_event_tile_index(
+                                entry.destination_tile >> 1,
+                            )
+                            .map_or_else(
+                                || format!("raw {:04X}", entry.destination_tile),
+                                |(x, y)| {
+                                    if y < 64 {
+                                        format!("main ({x},{y})")
+                                    } else {
+                                        format!("sub ({x},{})", y - 64)
+                                    }
+                                },
+                            );
+                            ui.small(dest_label);
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.small("Source:");
+                        ui.add_enabled(
+                            !stale,
+                            egui::TextEdit::singleline(&mut self.event_reveal_source)
+                                .desired_width(48.0)
+                                .hint_text("000"),
+                        );
+                        if ui.add_enabled(!stale, egui::Button::new("Apply")).clicked() {
+                            match level_editor_forms::parse_hex_u16(
+                                self.event_reveal_source.trim(),
+                                "event source tile",
+                            ) {
+                                Ok(src) if src <= lm_overworld::EventRevealTable::MAX_TILE => {
+                                    if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                        && let Some(table) = workspace.event_reveals.as_ref()
+                                        && table
+                                            .entries
+                                            .get(selected)
+                                            .is_some_and(|e| e.source_tile != src)
+                                    {
+                                        push_main_undo(workspace);
+                                        let table =
+                                            workspace.event_reveals.as_mut().expect("checked");
+                                        table.entries[selected].source_tile = src;
+                                        workspace.event_reveals_revision =
+                                            workspace.event_reveals_revision.wrapping_add(1);
+                                        self.event_reveal_loaded = None;
+                                    }
+                                }
+                                Ok(_) => {
+                                    self.error = Some("event source tile must be <= 7FF".into());
+                                }
+                                Err(message) => self.error = Some(message),
+                            }
+                        }
+                        if ui
+                            .selectable_label(
+                                self.paint_tool == MapPaintTool::EventReveal,
+                                "Pick on canvas",
+                            )
+                            .on_hover_text("Click the overworld map to place this reveal anchor")
+                            .clicked()
+                        {
+                            self.paint_tool = MapPaintTool::EventReveal;
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.small("Nudge:");
+                        for (label, dx, dy) in
+                            [("<", -1i16, 0i16), (">", 1, 0), ("^", 0, -1), ("v", 0, 1)]
+                        {
+                            if ui
+                                .add_enabled(!stale, egui::Button::new(label).small())
+                                .clicked()
+                                && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                && let Some(table) = workspace.event_reveals.as_ref()
+                            {
+                                let mut staged = table.clone();
+                                match staged.relocate_selection(&[selected], dx, dy) {
+                                    Ok(Some(_)) => {
+                                        push_main_undo(workspace);
+                                        workspace.event_reveals = Some(staged);
+                                        workspace.event_reveals_revision =
+                                            workspace.event_reveals_revision.wrapping_add(1);
+                                    }
+                                    Ok(None) => {}
+                                    Err(error) => {
+                                        self.error =
+                                            Some(format!("could not nudge reveal: {error}"));
+                                    }
+                                }
+                            }
+                        }
+                        if ui
+                            .add_enabled(
+                                !stale && entry_count < lm_overworld::EventRevealTable::MAX_ENTRIES,
+                                egui::Button::new("Add").small(),
+                            )
+                            .clicked()
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        {
+                            push_main_undo(workspace);
+                            let table = workspace.event_reveals.as_mut().expect("checked");
+                            let dest = current_entry.map_or(0, |e| e.destination_tile);
+                            table.entries.push(lm_overworld::EventReveal {
+                                source_tile: 0,
+                                destination_tile: dest,
+                            });
+                            self.selected_event_reveal = table.entries.len() - 1;
+                            self.event_reveal_loaded = None;
+                            workspace.event_reveals_revision =
+                                workspace.event_reveals_revision.wrapping_add(1);
+                        }
+                        if ui
+                            .add_enabled(
+                                !stale && entry_count > 1,
+                                egui::Button::new("Remove").small(),
+                            )
+                            .clicked()
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        {
+                            push_main_undo(workspace);
+                            let table = workspace.event_reveals.as_mut().expect("checked");
+                            table.entries.remove(selected);
+                            self.selected_event_reveal =
+                                selected.min(table.entries.len().saturating_sub(1));
+                            self.event_reveal_loaded = None;
+                            workspace.event_reveals_revision =
+                                workspace.event_reveals_revision.wrapping_add(1);
+                        }
+                    });
+                }
+                ui.small("Commits atomically via expanded RATS block if > 112 ($70) entries.");
+            });
     }
 
     fn main_player_start_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
@@ -6206,10 +6795,25 @@ fn snapshot_main_workspace(workspace: &MainLayer2Workspace) -> MainOverworldSnap
         gfx1c_override: workspace.gfx1c_override.clone(),
         gfx1d_override: workspace.gfx1d_override.clone(),
         gfx1e_override: workspace.gfx1e_override.clone(),
+        overworld_settings: workspace.overworld_settings.clone(),
+        exgfx_overrides: workspace.exgfx_overrides.clone(),
+        event_reveals: workspace.event_reveals.clone(),
     }
 }
 
-fn sync_main_gfx_overrides(workspace: &mut MainLayer2Workspace) {
+fn sync_main_gfx_overrides(workspace: &mut MainLayer2Workspace, submap: usize) {
+    let project = lm_project::Project::new(workspace.image.clone());
+    let mapper = workspace.controller.mapper();
+    let graphics_layout = lm_profile::smw_us_v1_vanilla_graphics_layout_for_mapper(mapper);
+    let resolved = lifecycle::resolve_submap_bg_vram(
+        &project,
+        graphics_layout,
+        mapper,
+        &workspace.baseline_gfx1c1d,
+        &workspace.overworld_settings,
+        submap,
+        &workspace.exgfx_overrides,
+    );
     let tiles = &mut workspace.assets.graphics.graphics.tiles;
     if tiles.len() < 512 {
         tiles.resize(
@@ -6217,6 +6821,7 @@ fn sync_main_gfx_overrides(workspace: &mut MainLayer2Workspace) {
             lm_graphics::IndexedTile::new([0; lm_graphics::IndexedTile::PIXEL_COUNT]),
         );
     }
+    tiles[..512].clone_from_slice(&resolved[..512]);
     let blank = lm_graphics::IndexedTile::new([0; lm_graphics::IndexedTile::PIXEL_COUNT]);
     for (base, override_opt, high_half) in [
         (0usize, workspace.gfx1c_override.as_ref(), false),
@@ -6236,16 +6841,16 @@ fn sync_main_gfx_overrides(workspace: &mut MainLayer2Workspace) {
                     tiles[base + i] = raw;
                 }
             }
-        } else {
-            for i in 0..128 {
-                tiles[base + i] = workspace
-                    .baseline_gfx1c1d
-                    .get(base + i)
-                    .cloned()
-                    .unwrap_or_else(|| blank.clone());
-            }
         }
     }
+    workspace.assets.layer3_border = lifecycle::load_overworld_layer3_border(
+        &project,
+        graphics_layout,
+        mapper,
+        &workspace.overworld_settings,
+        submap,
+    );
+    workspace.active_vram_submap = submap;
 }
 
 fn active_main_palette(workspace: &MainLayer2Workspace, map: usize) -> Palette {
@@ -6256,7 +6861,7 @@ fn active_main_palette(workspace: &MainLayer2Workspace, map: usize) -> Palette {
     {
         return override_palette.clone();
     }
-    lifecycle::load_vanilla_overworld_palette(&workspace.image, map)
+    lifecycle::load_vanilla_overworld_palette(&workspace.image, workspace.controller.mapper(), map)
         .unwrap_or_else(|_| workspace.palette.clone())
 }
 

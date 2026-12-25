@@ -73,6 +73,24 @@ impl RomOverworldEditor {
         let gfx_modified = workspace.gfx1c_override.is_some()
             || workspace.gfx1d_override.is_some()
             || workspace.gfx1e_override.is_some();
+        let exgfx_modified = !workspace.exgfx_overrides.is_empty();
+        let settings_modified =
+            workspace.overworld_settings != workspace.baseline_overworld_settings;
+        let event_reveals_modified = workspace.event_reveals != workspace.baseline_event_reveals;
+        let mapper = workspace.controller.mapper();
+        let checksum_field = workspace.controller.checksum_field();
+        let low_word = super::lifecycle::mapper_rom_offset(
+            mapper,
+            lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD,
+        );
+        let bank_word = super::lifecycle::mapper_rom_offset(
+            mapper,
+            lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK,
+        );
+        let high_word = super::lifecycle::mapper_rom_offset(
+            mapper,
+            lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD,
+        );
         let mut prepared = if layer2_modified {
             let range = parse_search_range(&self.search_start, &self.search_end)?;
             workspace
@@ -84,22 +102,10 @@ impl RomOverworldEditor {
                         bank_size: Some(0x8000),
                         fill_bytes: vec![0xff, 0x00],
                         protected: vec![
-                            ProtectedRange(
-                                lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD
-                                    ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD + 2,
-                            ),
-                            ProtectedRange(
-                                lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK
-                                    ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK + 1,
-                            ),
-                            ProtectedRange(
-                                lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD
-                                    ..lm_profile::SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD + 2,
-                            ),
-                            ProtectedRange(
-                                lm_profile::SMW_US_V1_CHECKSUM_FIELD
-                                    ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
-                            ),
+                            ProtectedRange(low_word..low_word + 2),
+                            ProtectedRange(bank_word..bank_word + 1),
+                            ProtectedRange(high_word..high_word + 2),
+                            ProtectedRange(checksum_field..checksum_field + 4),
                         ],
                     },
                 )
@@ -108,10 +114,7 @@ impl RomOverworldEditor {
             lm_app::PreparedRomCommit {
                 expected_revision: workspace.controller.revision(),
                 description: "Edit playable SMW main-overworld".into(),
-                mutation: RomMutation::unchanged(
-                    lm_rom::Mapper::LoRom,
-                    workspace.image.logical_len(),
-                ),
+                mutation: RomMutation::unchanged(mapper, workspace.image.logical_len()),
             }
         };
         if layer1_modified
@@ -120,6 +123,9 @@ impl RomOverworldEditor {
             || starts_modified
             || palettes_modified
             || gfx_modified
+            || exgfx_modified
+            || settings_modified
+            || event_reveals_modified
         {
             let before = workspace.image.logical_bytes().to_vec();
             let mut project = Project::new(workspace.image.clone());
@@ -143,11 +149,14 @@ impl RomOverworldEditor {
                 }
                 project
                     .rom
-                    .write(0x06_77df, &encoded)
+                    .write(
+                        super::lifecycle::mapper_rom_offset(mapper, 0x06_77df),
+                        &encoded,
+                    )
                     .map_err(|error| error.to_string())?;
             }
             if paths_modified {
-                let locator = lm_profile::smw_us_v1_overworld_path_patch_locator();
+                let locator = super::lifecycle::path_patch_locator_for_mapper(mapper);
                 let loaded = project
                     .load_overworld_path_links_detected(locator)
                     .map_err(|error| error.to_string())?;
@@ -158,12 +167,17 @@ impl RomOverworldEditor {
                         project
                             .save_overworld_path_links(
                                 &workspace.paths,
-                                lm_profile::smw_us_v1_overworld_path_link_layout(),
-                                lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                                locator.fixed,
+                                checksum_field,
                             )
                             .map_err(|error| error.to_string())?;
                     }
                     lm_project::OverworldPathLinkStorage::Fixed => {
+                        if mapper != lm_rom::Mapper::LoRom {
+                            return Err(format!(
+                                "expanding overworld path links beyond 14 entries currently requires LoROM (got {mapper:?})"
+                            ));
+                        }
                         let plan = lm_profile::smw_us_v1_overworld_path_installation_plan(
                             &workspace.paths,
                         )
@@ -173,16 +187,25 @@ impl RomOverworldEditor {
                             .map_err(|error| error.to_string())?;
                     }
                     storage @ lm_project::OverworldPathLinkStorage::CurrentPatch { .. } => {
-                        let allocation = lm_profile::smw_us_v1_overworld_path_update_policy(
+                        let mut allocation = lm_profile::smw_us_v1_overworld_path_update_policy(
                             project.rom.logical_len(),
                         );
+                        if mapper == lm_rom::Mapper::ExLoRom
+                            && project.rom.logical_len() > 0x48_0000
+                        {
+                            allocation.search = 0x48_0000..project.rom.logical_len();
+                        }
+                        if mapper == lm_rom::Mapper::ExLoRom && project.rom.logical_len() > 0x48_0000
+                        {
+                            allocation.search = 0x48_0000..project.rom.logical_len();
+                        }
                         project
                             .save_installed_overworld_path_links(
                                 &workspace.paths,
                                 storage,
                                 locator,
                                 &allocation,
-                                lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                                checksum_field,
                                 0xff,
                             )
                             .map_err(|error| error.to_string())?;
@@ -190,7 +213,7 @@ impl RomOverworldEditor {
                 }
             }
             if map16_modified && let Some(page) = workspace.layer1_map16.set.pages.first() {
-                // SNES $05:D000 -> headerless LoROM 0x02_D000 (193 tiles * 4 LE words = 1544 bytes).
+                // SNES $05:D000 -> headerless LoROM 0x02_D000 (shifted on ExLoROM; 193 tiles * 8 bytes).
                 let mut encoded = Vec::with_capacity(193 * 8);
                 for tile in page.tiles.iter().take(193) {
                     encoded.extend_from_slice(&tile.top_left.0.to_le_bytes());
@@ -200,15 +223,18 @@ impl RomOverworldEditor {
                 }
                 project
                     .rom
-                    .write(0x02_d000, &encoded)
+                    .write(
+                        super::lifecycle::mapper_rom_offset(mapper, 0x02_d000),
+                        &encoded,
+                    )
                     .map_err(|error| error.to_string())?;
             }
             if starts_modified && let Some(starts) = workspace.player_starts.as_ref() {
                 project
                     .save_overworld_player_starts(
                         starts,
-                        lm_profile::smw_us_v1_overworld_player_start_layout(),
-                        lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                        super::lifecycle::player_start_layout_for_mapper(mapper),
+                        checksum_field,
                     )
                     .map_err(|error| error.to_string())?;
             }
@@ -217,6 +243,7 @@ impl RomOverworldEditor {
                     if let Some(palette) = override_palette {
                         super::lifecycle::save_vanilla_overworld_palette(
                             &mut project.rom,
+                            mapper,
                             submap,
                             palette,
                         )?;
@@ -244,8 +271,10 @@ impl RomOverworldEditor {
                 }
                 let range =
                     if self.search_start.trim().is_empty() && self.search_end.trim().is_empty() {
-                        let (start, end) =
-                            super::lifecycle::default_main_search_range(project.rom.logical_len());
+                        let (start, end) = super::lifecycle::default_main_search_range_for_mapper(
+                            mapper,
+                            project.rom.logical_len(),
+                        );
                         parse_search_range(&start, &end)?
                     } else {
                         parse_search_range(&self.search_start, &self.search_end)?
@@ -255,10 +284,7 @@ impl RomOverworldEditor {
                         search: range,
                         bank_size: Some(0x8000),
                         fill_bytes: vec![0xff, 0x00],
-                        protected: vec![ProtectedRange(
-                            lm_profile::SMW_US_V1_CHECKSUM_FIELD
-                                ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
-                        )],
+                        protected: vec![ProtectedRange(checksum_field..checksum_field + 4)],
                     },
                     previous_block: None,
                     reuse_identical: true,
@@ -268,71 +294,66 @@ impl RomOverworldEditor {
                     .save_decompressed_graphics_slots_with_checksum(
                         &slots,
                         &payloads,
-                        lm_profile::smw_us_v1_vanilla_graphics_layout(),
-                        lm_profile::SMW_US_V1_CHECKSUM_FIELD,
+                        lm_profile::smw_us_v1_vanilla_graphics_layout_for_mapper(mapper),
+                        checksum_field,
                         &gfx_options,
                     )
                     .map_err(|error| error.to_string())?;
             }
-            if gfx_modified {
-                let mut slots = Vec::new();
-                let mut payloads = Vec::new();
+            if exgfx_modified {
                 let blank =
                     lm_graphics::IndexedTile::new([0; lm_graphics::IndexedTile::PIXEL_COUNT]);
-                for (slot, override_tiles) in [
-                    (0x1cusize, workspace.gfx1c_override.as_ref()),
-                    (0x1dusize, workspace.gfx1d_override.as_ref()),
-                    (0x1eusize, workspace.gfx1e_override.as_ref()),
-                ] {
-                    if let Some(raw) = override_tiles {
-                        let mut padded = raw.iter().take(128).cloned().collect::<Vec<_>>();
-                        padded.resize(128, blank.clone());
-                        let encoded = lm_graphics::encode_planar_tiles(&padded, 3)
-                            .map_err(|error| error.to_string())?;
-                        slots.push(slot);
-                        payloads.push(encoded);
-                    }
+                let mut files = Vec::with_capacity(workspace.exgfx_overrides.len());
+                for (&file_number, raw) in &workspace.exgfx_overrides {
+                    let mut padded = raw.iter().take(128).cloned().collect::<Vec<_>>();
+                    padded.resize(128, blank.clone());
+                    let encoded = lm_graphics::encode_planar_tiles(&padded, 4)
+                        .map_err(|error| format!("ExGFX{file_number:03X}: {error}"))?;
+                    files.push((file_number, encoded));
                 }
-                let range =
-                    if self.search_start.trim().is_empty() && self.search_end.trim().is_empty() {
-                        let (start, end) =
-                            super::lifecycle::default_main_search_range(project.rom.logical_len());
-                        parse_search_range(&start, &end)?
-                    } else {
-                        parse_search_range(&self.search_start, &self.search_end)?
-                    };
-                let gfx_options = lm_project::GraphicsSaveOptions {
-                    allocation: AllocationPolicy {
-                        search: range,
-                        bank_size: Some(0x8000),
-                        fill_bytes: vec![0xff, 0x00],
-                        protected: vec![ProtectedRange(
-                            lm_profile::SMW_US_V1_CHECKSUM_FIELD
-                                ..lm_profile::SMW_US_V1_CHECKSUM_FIELD + 4,
-                        )],
-                    },
-                    previous_block: None,
-                    reuse_identical: true,
-                    erase_fill: 0xff,
-                };
+                let exgfx_commit = lm_app::prepare_smw_us_v1_exgraphics_install(
+                    workspace.controller.revision(),
+                    project.rom.clone(),
+                    &files,
+                )?;
                 project
-                    .save_decompressed_graphics_slots_with_checksum(
-                        &slots,
-                        &payloads,
-                        lm_profile::smw_us_v1_vanilla_graphics_layout(),
-                        lm_profile::SMW_US_V1_CHECKSUM_FIELD,
-                        &gfx_options,
-                    )
+                    .apply_mutation("install submap ExGFX overrides", &exgfx_commit.mutation)
                     .map_err(|error| error.to_string())?;
+            }
+            if settings_modified {
+                if project.identity.is_none() {
+                    project.identity = lm_rom::detect_identity(&project.rom).ok();
+                }
+                lm_app::save_native_overworld_settings_to_project(
+                    &mut project,
+                    &workspace.overworld_settings,
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            if event_reveals_modified && let Some(table) = workspace.event_reveals.as_ref() {
+                let mut policy = lm_profile::smw_us_v1_overworld_event_allocation_policy();
+                if mapper == lm_rom::Mapper::ExLoRom {
+                    policy.search = 0x48_0000..project.rom.logical_len().max(0x50_0000);
+                } else if project.rom.logical_len() > policy.search.end {
+                    policy.search.end = project.rom.logical_len();
+                }
+                project
+                    .save_overworld_event_reveals_detected(
+                        table,
+                        super::lifecycle::event_reveal_locator_for_mapper(mapper),
+                        &policy,
+                        checksum_field,
+                        0xff,
+                    )
+                    .map_err(|error| format!("could not save event reveals: {error}"))?;
             }
             project
                 .rom
-                .update_snes_checksum(lm_profile::SMW_US_V1_CHECKSUM_FIELD)
+                .update_snes_checksum(checksum_field)
                 .map_err(|error| error.to_string())?;
             prepared.description = "Edit composed playable SMW overworld and routes".into();
-            prepared.mutation =
-                RomMutation::between(lm_rom::Mapper::LoRom, &before, project.rom.logical_bytes())
-                    .map_err(|error| error.to_string())?;
+            prepared.mutation = RomMutation::between(mapper, &before, project.rom.logical_bytes())
+                .map_err(|error| error.to_string())?;
         }
         Ok(prepared.into_command())
     }
