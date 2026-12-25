@@ -112,6 +112,14 @@ impl From<PayloadSaveError> for SmwUsV1MainOverworldLayer2Error {
     }
 }
 
+const fn mapper_rom_offset(mapper: Mapper, lorom_offset: usize) -> usize {
+    if matches!(mapper, Mapper::ExLoRom) {
+        0x40_0000 + lorom_offset
+    } else {
+        lorom_offset
+    }
+}
+
 /// Loads the two gameplay-consumed LC_RLE2 planes and materializes `$7F4000-$7F7FFF`.
 ///
 /// Untagged storage is accepted only at the two pristine US offsets. Relocated storage must have
@@ -120,15 +128,26 @@ impl From<PayloadSaveError> for SmwUsV1MainOverworldLayer2Error {
 pub fn load_smw_us_v1_main_overworld_layer2(
     project: &Project,
 ) -> Result<LoadedSmwUsV1MainOverworldLayer2, SmwUsV1MainOverworldLayer2Error> {
+    load_smw_us_v1_main_overworld_layer2_for_mapper(project, Mapper::LoRom)
+}
+
+/// Loads the two gameplay-consumed LC_RLE2 planes using mapper-specific offsets (`ExLoRom`
+/// shifts fixed US offsets into the upper 4 MiB; `Sa1` retains ordinary offsets).
+pub fn load_smw_us_v1_main_overworld_layer2_for_mapper(
+    project: &Project,
+    mapper: Mapper,
+) -> Result<LoadedSmwUsV1MainOverworldLayer2, SmwUsV1MainOverworldLayer2Error> {
     let bytes = project.rom.logical_bytes();
-    let low = split_pointer(bytes, SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD)?;
-    let high = split_pointer(bytes, SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD)?;
+    let low_word = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD);
+    let high_word = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD);
+    let pristine_low = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_PRISTINE_LOW);
+    let pristine_high = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_PRISTINE_HIGH);
+    let low = split_pointer(bytes, mapper, low_word)?;
+    let high = split_pointer(bytes, mapper, high_word)?;
     let owner = exact_owner(bytes, low)?;
     let storage = match owner {
         Some(block) => SmwUsV1MainOverworldLayer2Storage::Installed(block),
-        None if low == SMW_US_V1_MAIN_OVERWORLD_LAYER2_PRISTINE_LOW
-            && high == SMW_US_V1_MAIN_OVERWORLD_LAYER2_PRISTINE_HIGH =>
-        {
+        None if low == pristine_low && high == pristine_high => {
             SmwUsV1MainOverworldLayer2Storage::Pristine
         }
         None => {
@@ -199,6 +218,24 @@ pub fn save_smw_us_v1_main_overworld_layer2(
     checksum_field: usize,
     options: &SmwUsV1MainOverworldLayer2SaveOptions,
 ) -> Result<PayloadSaveResult, SmwUsV1MainOverworldLayer2Error> {
+    save_smw_us_v1_main_overworld_layer2_for_mapper(
+        project,
+        Mapper::LoRom,
+        layer,
+        checksum_field,
+        options,
+    )
+}
+
+/// Replaces the complete playable Layer 2 tilemap using mapper-specific pointer offsets and SNES
+/// address translation.
+pub fn save_smw_us_v1_main_overworld_layer2_for_mapper(
+    project: &mut Project,
+    mapper: Mapper,
+    layer: &OverworldLayer,
+    checksum_field: usize,
+    options: &SmwUsV1MainOverworldLayer2SaveOptions,
+) -> Result<PayloadSaveResult, SmwUsV1MainOverworldLayer2Error> {
     if layer.width != SMW_US_V1_MAIN_OVERWORLD_LAYER2_WIDTH
         || layer.height != SMW_US_V1_MAIN_OVERWORLD_LAYER2_HEIGHT
         || layer.tiles.len()
@@ -210,7 +247,7 @@ pub fn save_smw_us_v1_main_overworld_layer2(
             tiles: layer.tiles.len(),
         });
     }
-    let loaded = load_smw_us_v1_main_overworld_layer2(project)?;
+    let loaded = load_smw_us_v1_main_overworld_layer2_for_mapper(project, mapper)?;
     let storage = OverworldLayer::new(
         SMW_US_V1_MAIN_OVERWORLD_LAYER2_WIDTH,
         SMW_US_V1_MAIN_OVERWORLD_LAYER2_HEIGHT,
@@ -230,15 +267,18 @@ pub fn save_smw_us_v1_main_overworld_layer2(
     };
     let mut allocation = options.allocation.clone();
     allocation.bank_size = Some(0x8000);
+    let low_word_offset = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD);
+    let bank_offset = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK);
+    let high_word_offset = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD);
     let request = PayloadSaveRequest {
         description: "save playable main-overworld Layer 2".into(),
         payload,
         pointer: PayloadPointer::Split {
-            low_word_offset: SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD,
-            bank_offset: SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK,
+            low_word_offset,
+            bank_offset,
             shared_bank: false,
         },
-        mapper: Mapper::LoRom,
+        mapper,
         allocation_policy: allocation,
         previous_block: previous_block.clone(),
         reuse_identical: options.reuse_identical,
@@ -253,7 +293,7 @@ pub fn save_smw_us_v1_main_overworld_layer2(
         .save_tagged_payloads("predict main-overworld Layer 2", &[request.clone()])?
         .remove(0);
     let high_pc = predicted.block.payload.start + low_stream_len;
-    let high_snes = pc_to_snes(Mapper::LoRom, high_pc)?;
+    let high_snes = pc_to_snes(mapper, high_pc)?;
     if predicted.snes_pointer >> 16 != high_snes >> 16 {
         return Err(SmwUsV1MainOverworldLayer2Error::PointerBank {
             low: predicted.snes_pointer,
@@ -263,7 +303,7 @@ pub fn save_smw_us_v1_main_overworld_layer2(
     let high_bytes = high_snes.to_le_bytes();
     let mut staged = project.clone();
     let high_write = [RomWrite {
-        offset: SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD,
+        offset: high_word_offset,
         bytes: high_bytes[..2].to_vec(),
     }];
     let mut saved = if let Some(previous) = previous_block {
@@ -337,6 +377,7 @@ fn canvas_to_storage_tiles(canvas: &[u16]) -> Vec<u16> {
 
 fn split_pointer(
     bytes: &[u8],
+    mapper: Mapper,
     word_offset: usize,
 ) -> Result<usize, SmwUsV1MainOverworldLayer2Error> {
     let word = bytes
@@ -346,16 +387,14 @@ fn split_pointer(
             len: 2,
             image_len: bytes.len(),
         })?;
-    let bank =
-        *bytes
-            .get(SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK)
-            .ok_or(RomError::RangeOutOfBounds {
-                offset: SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK,
-                len: 1,
-                image_len: bytes.len(),
-            })?;
+    let bank_offset = mapper_rom_offset(mapper, SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK);
+    let bank = *bytes.get(bank_offset).ok_or(RomError::RangeOutOfBounds {
+        offset: bank_offset,
+        len: 1,
+        image_len: bytes.len(),
+    })?;
     Ok(snes_to_pc(
-        Mapper::LoRom,
+        mapper,
         u32::from_le_bytes([word[0], word[1], bank, 0]),
     )?)
 }
@@ -503,5 +542,92 @@ mod tests {
             Err(SmwUsV1MainOverworldLayer2Error::Shape { .. })
         ));
         assert_eq!(project.save_snapshot(), snapshot);
+    }
+
+    #[test]
+    fn exlorom_and_sa1_layer2_round_trip_with_shifted_offsets() {
+        for (mapper, rom_len, base, search, checksum_field) in [
+            (
+                Mapper::ExLoRom,
+                0x50_0000_usize,
+                0x40_0000_usize,
+                0x48_0000..0x50_0000,
+                0x40_7fdc_usize,
+            ),
+            (
+                Mapper::Sa1,
+                0x10_0000_usize,
+                0x00_0000_usize,
+                0x08_0000..0x10_0000,
+                SMW_US_V1_CHECKSUM_FIELD,
+            ),
+        ] {
+            let mut bytes = vec![0xffu8; rom_len];
+            let initial_layer = OverworldLayer::new(
+                SMW_US_V1_MAIN_OVERWORLD_LAYER2_WIDTH,
+                SMW_US_V1_MAIN_OVERWORLD_LAYER2_HEIGHT,
+                vec![0x0001; 0x2000],
+            )
+            .unwrap();
+            let encoded =
+                encode_interleaved_sized_rle(&initial_layer.encode_le().unwrap()).unwrap();
+            let low_len = decode_sized_rle_prefix(&encoded, 0x2000).unwrap().consumed;
+            let low_pc = base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_PRISTINE_LOW;
+            let high_pc = base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_PRISTINE_HIGH;
+            bytes[low_pc..low_pc + low_len].copy_from_slice(&encoded[..low_len]);
+            bytes[high_pc..high_pc + (encoded.len() - low_len)]
+                .copy_from_slice(&encoded[low_len..]);
+            let low_snes = pc_to_snes(mapper, low_pc).unwrap();
+            let high_snes = pc_to_snes(mapper, high_pc).unwrap();
+            assert_eq!(low_snes >> 16, high_snes >> 16);
+            bytes[base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD
+                ..base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD + 2]
+                .copy_from_slice(&(low_snes as u16).to_le_bytes());
+            bytes[base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK] = (low_snes >> 16) as u8;
+            bytes[base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD
+                ..base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD + 2]
+                .copy_from_slice(&(high_snes as u16).to_le_bytes());
+
+            let mut project = Project::new(RomImage::from_bytes(bytes).unwrap());
+            let loaded = load_smw_us_v1_main_overworld_layer2_for_mapper(&project, mapper).unwrap();
+            assert_eq!(loaded.layer, initial_layer);
+
+            let mut edited = loaded.layer;
+            edited.set_tile(3, 4, 0x0123).unwrap();
+            save_smw_us_v1_main_overworld_layer2_for_mapper(
+                &mut project,
+                mapper,
+                &edited,
+                checksum_field,
+                &SmwUsV1MainOverworldLayer2SaveOptions {
+                    allocation: AllocationPolicy {
+                        search,
+                        bank_size: Some(0x8000),
+                        fill_bytes: vec![0xff],
+                        protected: vec![
+                            lm_rats::ProtectedRange(
+                                base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD
+                                    ..base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_LOW_WORD + 2,
+                            ),
+                            lm_rats::ProtectedRange(
+                                base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK
+                                    ..base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_BANK + 1,
+                            ),
+                            lm_rats::ProtectedRange(
+                                base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD
+                                    ..base + SMW_US_V1_MAIN_OVERWORLD_LAYER2_HIGH_WORD + 2,
+                            ),
+                            lm_rats::ProtectedRange(checksum_field..checksum_field + 4),
+                        ],
+                    },
+                    reuse_identical: true,
+                    erase_fill: 0xff,
+                },
+            )
+            .unwrap();
+            let reopened =
+                load_smw_us_v1_main_overworld_layer2_for_mapper(&project, mapper).unwrap();
+            assert_eq!(reopened.layer, edited);
+        }
     }
 }

@@ -3,9 +3,9 @@ use crate::{
 };
 use lm_overworld::{OverworldEditError, OverworldLayer};
 use lm_profile::{
-    SMW_US_V1_CHECKSUM_FIELD, SmwUsV1MainOverworldLayer2Error,
-    SmwUsV1MainOverworldLayer2SaveOptions, load_smw_us_v1_main_overworld_layer2,
-    save_smw_us_v1_main_overworld_layer2,
+    SmwUsV1MainOverworldLayer2Error, SmwUsV1MainOverworldLayer2SaveOptions,
+    load_smw_us_v1_main_overworld_layer2_for_mapper,
+    save_smw_us_v1_main_overworld_layer2_for_mapper,
 };
 use lm_project::{Project, RomMutation, TransactionError};
 use lm_rats::AllocationPolicy;
@@ -17,6 +17,8 @@ use std::fmt;
 pub struct SmwMainOverworldLayer2Controller {
     revision: u64,
     edit_revision: u64,
+    mapper: Mapper,
+    checksum_field: usize,
     source_file_bytes: Vec<u8>,
     baseline: OverworldLayer,
     layer: OverworldLayer,
@@ -40,19 +42,36 @@ impl SmwMainOverworldLayer2Controller {
         if snapshot.identity.game != SupportedGame::SuperMarioWorld
             || snapshot.identity.region != Region::NorthAmerica
             || snapshot.identity.revision != 0
-            || snapshot.identity.mapper != Mapper::LoRom
+            || !matches!(
+                snapshot.identity.mapper,
+                Mapper::LoRom | Mapper::ExLoRom | Mapper::Sa1
+            )
         {
             return Err(SmwMainOverworldLayer2ControllerError::UnsupportedIdentity);
         }
+        let mapper = snapshot.identity.mapper;
+        let checksum_field = snapshot.identity.internal_header_offset + 0x1c;
         let image = RomImage::from_bytes(snapshot.rom_bytes.clone())?;
-        let loaded = load_smw_us_v1_main_overworld_layer2(&Project::new(image))?;
+        let loaded = load_smw_us_v1_main_overworld_layer2_for_mapper(&Project::new(image), mapper)?;
         Ok(Self {
             revision: snapshot.revision,
             edit_revision: 0,
+            mapper,
+            checksum_field,
             source_file_bytes: snapshot.rom_bytes.clone(),
             baseline: loaded.layer.clone(),
             layer: loaded.layer,
         })
+    }
+
+    #[must_use]
+    pub const fn mapper(&self) -> Mapper {
+        self.mapper
+    }
+
+    #[must_use]
+    pub const fn checksum_field(&self) -> usize {
+        self.checksum_field
     }
 
     #[must_use]
@@ -153,25 +172,26 @@ impl SmwMainOverworldLayer2Controller {
             return Ok(PreparedRomCommit {
                 expected_revision: self.revision,
                 description,
-                mutation: RomMutation::unchanged(Mapper::LoRom, before.len()),
+                mutation: RomMutation::unchanged(self.mapper, before.len()),
             });
         }
         let mut project = Project::new(image);
-        save_smw_us_v1_main_overworld_layer2(
+        save_smw_us_v1_main_overworld_layer2_for_mapper(
             &mut project,
+            self.mapper,
             &self.layer,
-            SMW_US_V1_CHECKSUM_FIELD,
+            self.checksum_field,
             &SmwUsV1MainOverworldLayer2SaveOptions {
                 allocation,
                 reuse_identical: true,
                 erase_fill: 0xff,
             },
         )?;
-        let reopened = load_smw_us_v1_main_overworld_layer2(&project)?;
+        let reopened = load_smw_us_v1_main_overworld_layer2_for_mapper(&project, self.mapper)?;
         if reopened.layer != self.layer {
             return Err(SmwMainOverworldLayer2ControllerError::ReopenMismatch);
         }
-        let mutation = RomMutation::between(Mapper::LoRom, &before, project.rom.logical_bytes())?;
+        let mutation = RomMutation::between(self.mapper, &before, project.rom.logical_bytes())?;
         Ok(PreparedRomCommit {
             expected_revision: self.revision,
             description,

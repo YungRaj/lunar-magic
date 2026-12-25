@@ -2,8 +2,8 @@ use crate::{AppError, AppState, FrontendEffect};
 use lm_level::{ExpandedLevelSettingsRecord, ExpandedOverworldSettings};
 use lm_overworld::OverworldLayer3SettingsTable;
 use lm_profile::{
-    SMW_US_V1_CHECKSUM_FIELD, SMW_US_V1_EXPANDED_SETTINGS_MAXIMUM_LOROM_LEN,
-    SMW_US_V1_OVERWORLD_SETTINGS_FIRST_SLOT, load_smw_us_v1_overworld_settings,
+    SMW_US_V1_EXPANDED_SETTINGS_MAXIMUM_LOROM_LEN, SMW_US_V1_OVERWORLD_SETTINGS_FIRST_SLOT,
+    load_smw_us_v1_overworld_settings,
     smw_us_v1_expanded_settings_installation_plan_for_rom_with_overworld_settings,
     smw_us_v1_installed_expanded_settings_layout,
 };
@@ -59,14 +59,19 @@ pub fn save_native_overworld_settings_to_project(
     project: &mut Project,
     settings: &ExpandedOverworldSettings,
 ) -> Result<(), AppError> {
-    let identity = project.identity.as_ref().ok_or(AppError::NoProject)?;
+    let identity = project
+        .identity
+        .as_ref()
+        .ok_or(AppError::NoProject)?
+        .clone();
     if identity.game != SupportedGame::SuperMarioWorld
         || identity.region != Region::NorthAmerica
         || identity.revision != 0
-        || identity.mapper != Mapper::LoRom
+        || !matches!(identity.mapper, Mapper::LoRom | Mapper::ExLoRom)
     {
         return Err(AppError::NativeOverworldSettingsIdentityMismatch);
     }
+    let checksum_field = identity.internal_header_offset + 0x1c;
     let installed_layout = smw_us_v1_installed_expanded_settings_layout(project)
         .map_err(|error| AppError::NativeOverworldSettingsStorage(error.to_string()))?;
     if let Some(layout) = installed_layout {
@@ -74,8 +79,13 @@ pub fn save_native_overworld_settings_to_project(
             SMW_US_V1_OVERWORLD_SETTINGS_FIRST_SLOT,
             settings,
             layout,
-            SMW_US_V1_CHECKSUM_FIELD,
+            checksum_field,
         )?;
+    } else if identity.mapper != Mapper::LoRom {
+        return Err(AppError::NativeOverworldSettingsStorage(format!(
+            "pristine expanded-settings installation is only supported on LoROM (got {:?}); install expanded settings first",
+            identity.mapper
+        )));
     } else {
         let plan = smw_us_v1_expanded_settings_installation_plan_for_rom_with_overworld_settings(
             &project.rom,

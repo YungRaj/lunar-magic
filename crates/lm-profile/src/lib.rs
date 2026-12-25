@@ -446,7 +446,8 @@ pub use overworld_main_layer2::{
     SMW_US_V1_MAIN_OVERWORLD_LAYER2_WIDTH, SMW_US_V1_OVERWORLD_LAYER2_PLANE_HEIGHT,
     SMW_US_V1_OVERWORLD_LAYER2_PLANE_WIDTH, SmwUsV1MainOverworldLayer2Error,
     SmwUsV1MainOverworldLayer2SaveOptions, SmwUsV1MainOverworldLayer2Storage,
-    load_smw_us_v1_main_overworld_layer2, save_smw_us_v1_main_overworld_layer2,
+    load_smw_us_v1_main_overworld_layer2, load_smw_us_v1_main_overworld_layer2_for_mapper,
+    save_smw_us_v1_main_overworld_layer2, save_smw_us_v1_main_overworld_layer2_for_mapper,
 };
 pub use overworld_message_patch::{
     LoadedSmwUsV1OverworldMessages, OverworldMessagePatchBuildError,
