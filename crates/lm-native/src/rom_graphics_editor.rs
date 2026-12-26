@@ -66,6 +66,7 @@ struct Workspace {
     external_sprite_assets: lm_graphics::ExternalSpriteAssets,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum PendingLoad {
     Ownership {
         profiled: ProfiledControllerSnapshot,
@@ -1307,10 +1308,11 @@ impl RomGraphicsEditor {
                 return;
             }
         };
-        let mut raw_4bpp_overrides = slots
-            .contains(&usize::from(workspace.slot))
-            .then(|| vec![(usize::from(workspace.slot), raw)])
-            .unwrap_or_default();
+        let mut raw_4bpp_overrides = if slots.contains(&usize::from(workspace.slot)) {
+            vec![(usize::from(workspace.slot), raw)]
+        } else {
+            Vec::new()
+        };
         if self.internal_cache_unlocked {
             let Some(cache) = workspace.internal_cache.as_ref() else {
                 self.error = Some("internal graphics cache is unavailable".into());
@@ -1717,7 +1719,7 @@ fn diagnostic_paste_context(workspace: &Workspace) -> DiagnosticSheetPasteContex
                 )
                 .ok()
         })
-        .map_or(true, |features| {
+        .is_none_or(|features| {
             features
                 .options
                 .enabled(ExAnimationFeature::VanillaAnimation)

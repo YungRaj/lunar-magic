@@ -2075,9 +2075,12 @@ mod tests {
         let mut app = lm_app::AppState::default();
         app.load_rom(fs::read(fixture).unwrap()).unwrap();
         app.dispatch(lm_app::Command::ShowOverworld).unwrap();
-        let mut editor = super::RomOverworldEditor::default();
-        editor.main_layer2_workspace =
-            Some(decode_main_layer2_workspace(app.controller_snapshot().unwrap()).unwrap());
+        let mut editor = super::RomOverworldEditor {
+            main_layer2_workspace: Some(
+                decode_main_layer2_workspace(app.controller_snapshot().unwrap()).unwrap(),
+            ),
+            ..Default::default()
+        };
         let workspace = editor.main_layer2_workspace.as_mut().unwrap();
         // X 0..31 is the main map and X 32..63 is the shared submap plane.
         let shared_x = 38;
@@ -2266,8 +2269,10 @@ mod tests {
             let mut workspace =
                 decode_main_layer2_workspace(app.controller_snapshot().unwrap()).unwrap();
             workspace.paths.links[0].destination.x ^= 1;
-            let mut editor = super::RomOverworldEditor::default();
-            editor.main_layer2_workspace = Some(workspace);
+            let editor = super::RomOverworldEditor {
+                main_layer2_workspace: Some(workspace),
+                ..Default::default()
+            };
             (app, editor)
         }
 
@@ -2692,8 +2697,10 @@ mod tests {
     #[test]
     fn synthetic_main_overworld_edit_undo_fill_validation_and_commit() {
         let (mut app, workspace) = synthetic_main_overworld_workspace();
-        let mut editor = super::RomOverworldEditor::default();
-        editor.main_layer2_workspace = Some(workspace);
+        let mut editor = super::RomOverworldEditor {
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
 
         // 1. Reject Layer 1 tile >= 0x100 immediately.
         editor.apply(lm_app::OverworldControllerEdit::SetLayerTile {
@@ -3882,5 +3889,51 @@ mod tests {
         // Undo restores staged state cleanly.
         editor.undo_main_overworld();
         assert!(!editor.has_staged_changes());
+    }
+
+    #[test]
+    fn overworld_palette_file_codecs_and_l2_event_hit_test_work() {
+        let mut colors = vec![lm_graphics::Bgr555(0); 256];
+        colors[0] = lm_graphics::Bgr555(0x01fe);
+        colors[65] = lm_graphics::Bgr555(0x7fff);
+        colors[255] = lm_graphics::Bgr555(0x03e0);
+        let pal = lm_graphics::Palette { colors };
+
+        for name in ["test.mw3", "test.tpl", "test.pal"] {
+            let encoded =
+                super::super::encode_overworld_palette_file(&pal, std::path::Path::new(name))
+                    .unwrap();
+            let decoded = super::super::decode_overworld_palette_file(&encoded).unwrap();
+            assert_eq!(decoded.colors.len(), 256);
+            assert_eq!(decoded.colors[0], pal.colors[0], "{name}");
+            assert_eq!(decoded.colors[65], pal.colors[65], "{name}");
+            assert_eq!(decoded.colors[255], pal.colors[255], "{name}");
+        }
+
+        // Verify hit_test_l2_event_placement selects topmost overlapping 6x6 / 2x2 placement.
+        let (_, mut ws) = synthetic_main_overworld_workspace();
+        ws.layer2_event_tiles = Some(lm_profile::OverworldLayer2EventTileBuffer::default());
+        let mut groups = lm_profile::OverworldLayer2EventGroups::default();
+        groups.events[0].push(lm_profile::OverworldLayer2EventPlacement {
+            source_offset: 0, // 6x6
+            dest_offset: lm_profile::layer2_canvas_to_dest_offset(10, 10).unwrap(),
+        });
+        groups.events[0].push(lm_profile::OverworldLayer2EventPlacement {
+            source_offset: 0x1680, // 2x2
+            dest_offset: lm_profile::layer2_canvas_to_dest_offset(12, 12).unwrap(),
+        });
+        ws.layer2_event_groups = Some(groups);
+        assert_eq!(
+            super::super::hit_test_l2_event_placement(&ws, 0, (10, 10)),
+            Some(0)
+        );
+        assert_eq!(
+            super::super::hit_test_l2_event_placement(&ws, 0, (12, 12)),
+            Some(1)
+        );
+        assert_eq!(
+            super::super::hit_test_l2_event_placement(&ws, 0, (20, 20)),
+            None
+        );
     }
 }

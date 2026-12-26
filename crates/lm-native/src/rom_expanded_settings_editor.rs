@@ -629,9 +629,6 @@ mod tests {
             compute_snes_checksum(app.project().unwrap().rom.logical_bytes(), 0x7fdc).unwrap()
         );
         app.dispatch(Command::Undo).unwrap();
-        assert_eq!(
-            app.project().unwrap().rom.as_file_bytes().as_ref(),
-            original
-        );
+        assert_eq!(app.project().unwrap().rom.as_file_bytes(), original);
     }
 }

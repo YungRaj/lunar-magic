@@ -10026,10 +10026,11 @@ impl LocalizationCatalog {
             ));
         }
         for (key, value) in &self.dialog_entries {
-            if key.dialog_id == RUST_UI_DIALOG_ID && key.item_index == RUST_UI_ITEM_INDEX {
-                if ExtendedUiTextKey::from_storage_key(*key).is_none() {
-                    return Err(LocalizationError::InvalidDialogTextKey(*key));
-                }
+            if key.dialog_id == RUST_UI_DIALOG_ID
+                && key.item_index == RUST_UI_ITEM_INDEX
+                && ExtendedUiTextKey::from_storage_key(*key).is_none()
+            {
+                return Err(LocalizationError::InvalidDialogTextKey(*key));
             }
             if key.item_index == DIALOG_TITLE_ITEM_INDEX
                 && key.control_id != DIALOG_TITLE_CONTROL_ID
@@ -11126,7 +11127,7 @@ int main(int argc, char **argv) {
             String::from_utf8_lossy(&registry.stderr)
         );
         let executable_windows = "Z:\\".to_owned()
-            + &executable
+            + executable
                 .to_string_lossy()
                 .replace('/', "\\")
                 .trim_start_matches('\\');
@@ -11265,7 +11266,7 @@ int main(int argc, char **argv) {
             Err(OriginalLanguageModuleError::InvalidStringUtf8(0))
         );
 
-        let encoded = encoded_original_string_pool(&vec![0; 129]);
+        let encoded = encoded_original_string_pool(&[0; 129]);
         let mut compressed = encoded.clone();
         for index in 1..compressed.len() {
             compressed[index] = (compressed[index] ^ 0x92)

@@ -96,6 +96,7 @@ impl AggregatePanels {
         self.pending_selection_move = None;
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,

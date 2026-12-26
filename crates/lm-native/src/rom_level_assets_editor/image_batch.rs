@@ -406,7 +406,7 @@ pub(super) mod tests {
                 .flat_map(|level| {
                     [false, true].map(move |auto_set_screens| {
                         let canvas =
-                            render_batch_level_canvas(&source, level, auto_set_screens).unwrap();
+                            render_batch_level_canvas(source, level, auto_set_screens).unwrap();
                         assert!(canvas.width() >= 256);
                         assert!(canvas.height() >= 224);
                         (

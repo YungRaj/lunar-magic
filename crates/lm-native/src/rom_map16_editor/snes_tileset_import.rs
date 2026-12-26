@@ -227,9 +227,7 @@ impl RomMap16Editor {
         project_revision: u64,
         catalog: Option<&LocalizationCatalog>,
     ) -> Option<Command> {
-        let Some(preview) = self.snes_tileset_preview.as_ref() else {
-            return None;
-        };
+        let preview = self.snes_tileset_preview.as_ref()?;
         let stale = preview.pending.revision != project_revision;
         let page = preview.pending.page;
         let placement = preview.pending.placement;

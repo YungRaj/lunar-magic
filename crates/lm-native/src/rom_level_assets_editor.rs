@@ -97,10 +97,10 @@ fn visible_level_parts<'a>(
 ) -> VisibleLevelParts<'a> {
     VisibleLevelParts {
         layers: [
-            visibility.layer2.then_some(layer2).unwrap_or(&[]),
-            visibility.layer1.then_some(layer1).unwrap_or(&[]),
+            if visibility.layer2 { layer2 } else { &[] },
+            if visibility.layer1 { layer1 } else { &[] },
         ],
-        sprites: visibility.sprites.then_some(sprites).unwrap_or(&[]),
+        sprites: if visibility.sprites { sprites } else { &[] },
     }
 }
 
@@ -775,6 +775,7 @@ impl RomLevelAssetsEditor {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn show(
         &mut self,
         context: &egui::Context,
@@ -880,6 +881,7 @@ impl RomLevelAssetsEditor {
         (approved, command)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn contents(
         &mut self,
         ui: &mut egui::Ui,
@@ -1918,6 +1920,7 @@ fn validate_super_graphics(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_super_graphics_level_preview(
     workspace: &Workspace,
     animation_phase: Option<usize>,
@@ -2312,10 +2315,7 @@ fn copy_tiles_into_cache(
         .ok_or_else(|| "ExAnimation cache range overflow".to_owned())?;
     let cache_len = cache.len();
     let target = cache.get_mut(destination..end).ok_or_else(|| {
-        format!(
-            "ExAnimation cache has {} tiles; copy requires {destination:X}..{end:X}",
-            cache_len
-        )
+        format!("ExAnimation cache has {cache_len} tiles; copy requires {destination:X}..{end:X}")
     })?;
     target.clone_from_slice(tiles);
     Ok(())
@@ -2857,6 +2857,7 @@ fn materialize_legacy_level_graphics(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 fn render_level_image(
     layers: &[&[NativeMap16Placement]],
     sprites: &[NativeSpritePreviewPlacement],
@@ -2883,6 +2884,7 @@ fn render_level_image(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 fn render_level_viewport_image(
     layers: &[&[NativeMap16Placement]],
     sprites: &[NativeSpritePreviewPlacement],
@@ -3012,6 +3014,7 @@ fn render_level_viewport_canvas(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 fn render_level_canvas(
     layers: &[&[NativeMap16Placement]],
     sprites: &[NativeSpritePreviewPlacement],

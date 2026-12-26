@@ -194,7 +194,7 @@ pub fn export_builtin_smw_us_v1_mwl_batch_until(
             }
             if let Some(exit) = record.screen_exit() {
                 let destination =
-                    (exit.destination_and_flags & !0x0100) | u16::from(slot >= 0x100) * 0x0100;
+                    (exit.destination_and_flags & !0x0100) | (u16::from(slot >= 0x100) * 0x0100);
                 record
                     .set_screen_exit(exit.screen, destination)
                     .map_err(|error| error.to_string())?;

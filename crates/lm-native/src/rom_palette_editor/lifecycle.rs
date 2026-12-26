@@ -78,6 +78,9 @@ impl RomPaletteEditor {
                 self.palette_mask = vec![1; colors];
                 self.palette_mask_edit = false;
                 self.palette_paste_target = None;
+                self.interp_anchor = None;
+                self.undo_stack.clear();
+                self.redo_stack.clear();
                 self.search_start.clear();
                 self.search_end.clear();
             }
@@ -145,6 +148,9 @@ impl RomPaletteEditor {
         self.palette_mask.clear();
         self.palette_mask_edit = false;
         self.palette_paste_target = None;
+        self.interp_anchor = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
         self.pending_close = None;
     }
 

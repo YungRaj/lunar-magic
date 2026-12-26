@@ -315,6 +315,7 @@ impl NativeLevelAssetsController {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn decode_with_preloaded_assets(
         snapshot: &ControllerSnapshot,
         layout: NativeLevelAssetsLayout,
@@ -958,6 +959,7 @@ fn snapshot_sprite_block(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_native_level_assets_edits(
     staged: &mut LoadedNativeLevelAssets,
     auxiliary: (

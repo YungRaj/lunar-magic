@@ -302,13 +302,12 @@ impl OverworldAppearanceEditor {
                 } else {
                     NativeOverworldSpriteDisplay::Tiles(self.native_form.parts.clone())
                 };
-                let value =
-                    self.native_form
-                        .appearance_enabled
-                        .then(|| NativeOverworldSpriteAppearance {
-                            shadow: self.native_form.shadow,
-                            display,
-                        });
+                let value = self.native_form.appearance_enabled.then_some(
+                    NativeOverworldSpriteAppearance {
+                        shadow: self.native_form.shadow,
+                        display,
+                    },
+                );
                 self.apply_native_edit(NativeOverworldAppearanceEdit::SetAppearance {
                     sprite_id: self.native_form.sprite_id,
                     value,

@@ -3388,10 +3388,12 @@ mod user_toolbar_tests {
 
     #[test]
     fn general_options_toolbar_route_opens_the_native_resource_041f_dialog() {
-        let mut native = NativeApplication::default();
-        native.mouse_gestures = Some(false);
-        native.save_mouse_gestures = Some(true);
-        native.joined_graphics_files = true;
+        let mut native = NativeApplication {
+            mouse_gestures: Some(false),
+            save_mouse_gestures: Some(true),
+            joined_graphics_files: true,
+            ..Default::default()
+        };
         assert!(!native.undo_history_settings.is_open());
         native.apply_user_toolbar_native_action(
             &egui::Context::default(),
@@ -4361,8 +4363,10 @@ mod user_toolbar_tests {
 
     #[test]
     fn recent_menu_selection_uses_the_existing_recent_rom_open_workflow() {
-        let mut native = NativeApplication::default();
-        native.user_toolbar_recent_menu_position = Some(egui::pos2(47.0, 83.0));
+        let mut native = NativeApplication {
+            user_toolbar_recent_menu_position: Some(egui::pos2(47.0, 83.0)),
+            ..Default::default()
+        };
         let context = egui::Context::default();
         native.activate_user_toolbar_recent_path(
             &context,
@@ -4715,8 +4719,10 @@ mod user_toolbar_tests {
 
     #[test]
     fn successful_save_publication_coalesces_each_dirty_domain_once() {
-        let mut native = NativeApplication::default();
-        native.user_toolbar_observed_level = Some(0x105);
+        let mut native = NativeApplication {
+            user_toolbar_observed_level: Some(0x105),
+            ..Default::default()
+        };
         native.mark_user_toolbar_save_notification(LunarMagicNotificationKind::SaveLevel);
         native.mark_user_toolbar_save_notification(LunarMagicNotificationKind::SaveMap16);
         native.mark_user_toolbar_save_notification(LunarMagicNotificationKind::SaveOverworld);
@@ -4739,13 +4745,15 @@ mod user_toolbar_tests {
 
     #[test]
     fn new_document_transition_enqueues_autorun_once_through_permission_gate() {
-        let mut native = NativeApplication::default();
-        native.user_toolbar = Some(
-            lm_app::UserToolbar::parse(
-                "***START***\n\"/usr/bin/true\"\nLM_DEFAULT\nLM_AUTORUN_ON_NEW_ROM\n***END***",
-            )
-            .unwrap(),
-        );
+        let mut native = NativeApplication {
+            user_toolbar: Some(
+                lm_app::UserToolbar::parse(
+                    "***START***\n\"/usr/bin/true\"\nLM_DEFAULT\nLM_AUTORUN_ON_NEW_ROM\n***END***",
+                )
+                .unwrap(),
+            ),
+            ..Default::default()
+        };
         native.app.document_path = Some(std::path::PathBuf::from("/tmp/game.smc"));
         let context = egui::Context::default();
         native.handle_user_toolbar_document_change(&context);

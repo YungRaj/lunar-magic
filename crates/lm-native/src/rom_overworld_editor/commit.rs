@@ -21,17 +21,15 @@ impl RomOverworldEditor {
             mapper,
         )
         .map_err(|error| error.to_string())?;
-        match lm_profile::detect_smw_us_v1_overworld_animation_runtime_for_mapper(
+        if lm_profile::detect_smw_us_v1_overworld_animation_runtime_for_mapper(
             workspace.image.logical_bytes(),
             mapper,
             mapper_runtime,
         )
         .map_err(|error| error.to_string())?
+        .is_some()
         {
-            Some(_) => {
-                return Err("the authenticated overworld animation runtime is installed".into());
-            }
-            None => {}
+            return Err("the authenticated overworld animation runtime is installed".into());
         }
         let before = workspace.image.logical_bytes().to_vec();
         let mut project = Project::new(workspace.image.clone());

@@ -113,11 +113,11 @@ impl ExAnimationController {
         let layout = installation
             .resolve(&project.rom)
             .map_err(|error| ExAnimationControllerError::Io(error.into()))?
-            .ok_or_else(|| {
-                ExAnimationControllerError::Io(lm_project::ExAnimationIoError::Installation(
+            .ok_or(ExAnimationControllerError::Io(
+                lm_project::ExAnimationIoError::Installation(
                     lm_project::InstalledLayoutError::NotInstalled("global ExAnimation"),
-                ))
-            })?
+                ),
+            ))?
             .payload;
         if snapshot.identity.mapper != layout.mapper {
             return Err(ExAnimationControllerError::MapperMismatch {

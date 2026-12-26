@@ -10,6 +10,7 @@ use std::sync::{
     mpsc::{self, Receiver, TryRecvError},
 };
 
+#[allow(clippy::large_enum_variant)]
 enum BatchSource {
     Installed(ProfiledControllerSnapshot),
     Builtin(ControllerSnapshot),

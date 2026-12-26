@@ -95,8 +95,7 @@ impl OverworldAppearanceEditor {
         let available = rect.shrink(PREVIEW_PADDING);
         let scale = (available.width() / bounds.width() as f32)
             .min(available.height() / bounds.height() as f32)
-            .min(MAX_SCALE)
-            .max(1.0);
+            .clamp(1.0, MAX_SCALE);
         let content_size = egui::vec2(
             bounds.width() as f32 * scale,
             bounds.height() as f32 * scale,

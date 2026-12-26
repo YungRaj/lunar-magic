@@ -342,12 +342,12 @@ mod tests {
     #[test]
     fn sidecar_export_snapshots_matching_active_documents_and_exact_sibling_paths() {
         let rom = temporary_path("game.smc");
-        let mut editor = RomMap16Editor::default();
-        editor.associated_sidecar_paths =
-            Some((rom.with_extension("m16"), rom.with_extension("s16")));
-        editor.associated_m16 =
-            Some(M16Sidecar::decode(&vec![0; M16Sidecar::ENCODED_LEN]).unwrap());
-        editor.associated_s16 = Some(S16Sidecar::decode(&[]).unwrap());
+        let mut editor = RomMap16Editor {
+            associated_sidecar_paths: Some((rom.with_extension("m16"), rom.with_extension("s16"))),
+            associated_m16: Some(M16Sidecar::decode(&vec![0; M16Sidecar::ENCODED_LEN]).unwrap()),
+            associated_s16: Some(S16Sidecar::decode(&[]).unwrap()),
+            ..Default::default()
+        };
 
         let mut m16 = M16Sidecar::decode(&vec![0; M16Sidecar::ENCODED_LEN]).unwrap();
         m16.set_entry(3, 0x1234_5678).unwrap();

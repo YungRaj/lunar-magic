@@ -530,8 +530,7 @@ fn patch_joined_graphics_file(
     let joined_len = joined.len();
     let destination = joined.get_mut(offset..end).ok_or_else(|| {
         format!(
-            "GFX{file_number:02X} range {offset:#X}..{end:#X} exceeds AllGFX.bin length {:#X}",
-            joined_len
+            "GFX{file_number:02X} range {offset:#X}..{end:#X} exceeds AllGFX.bin length {joined_len:#X}"
         )
     })?;
     destination.copy_from_slice(&decoded_4bpp[..size]);

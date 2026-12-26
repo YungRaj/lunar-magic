@@ -139,7 +139,7 @@ impl AppState {
         let staged =
             lm_project::Project::open_recovered(saved_baseline.clone(), current_rom.clone())
                 .map_err(|error| AppError::Recovery(error.to_string()))?;
-        Ok(staged.is_modified().then(|| RecoverySnapshot {
+        Ok(staged.is_modified().then_some(RecoverySnapshot {
             revision: self.project_revision,
             level,
             saved_baseline,
@@ -403,6 +403,37 @@ impl AppState {
         self.status = "Recovered unsaved ROM; use Save As to preserve it".into();
         Ok(())
     }
+}
+
+fn reject_conflicting_mutation_writes(
+    first: &lm_project::RomMutation,
+    second: &lm_project::RomMutation,
+    checksum_field: usize,
+) -> Result<(), AppError> {
+    let checksum_end = checksum_field + 4;
+    for left in &first.writes {
+        for right in &second.writes {
+            let left_end = left.offset.checked_add(left.bytes.len()).ok_or_else(|| {
+                AppError::Recovery("first graphics mutation write range overflowed".into())
+            })?;
+            let right_end = right.offset.checked_add(right.bytes.len()).ok_or_else(|| {
+                AppError::Recovery("second graphics mutation write range overflowed".into())
+            })?;
+            let start = left.offset.max(right.offset);
+            let end = left_end.min(right_end);
+            for offset in start..end {
+                if (checksum_field..checksum_end).contains(&offset) {
+                    continue;
+                }
+                if left.bytes[offset - left.offset] != right.bytes[offset - right.offset] {
+                    return Err(AppError::Recovery(format!(
+                        "simultaneous graphics mutations conflict at logical ROM offset {offset:06X}"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1038,35 +1069,4 @@ mod tests {
                 .is_err()
         );
     }
-}
-
-fn reject_conflicting_mutation_writes(
-    first: &lm_project::RomMutation,
-    second: &lm_project::RomMutation,
-    checksum_field: usize,
-) -> Result<(), AppError> {
-    let checksum_end = checksum_field + 4;
-    for left in &first.writes {
-        for right in &second.writes {
-            let left_end = left.offset.checked_add(left.bytes.len()).ok_or_else(|| {
-                AppError::Recovery("first graphics mutation write range overflowed".into())
-            })?;
-            let right_end = right.offset.checked_add(right.bytes.len()).ok_or_else(|| {
-                AppError::Recovery("second graphics mutation write range overflowed".into())
-            })?;
-            let start = left.offset.max(right.offset);
-            let end = left_end.min(right_end);
-            for offset in start..end {
-                if (checksum_field..checksum_end).contains(&offset) {
-                    continue;
-                }
-                if left.bytes[offset - left.offset] != right.bytes[offset - right.offset] {
-                    return Err(AppError::Recovery(format!(
-                        "simultaneous graphics mutations conflict at logical ROM offset {offset:06X}"
-                    )));
-                }
-            }
-        }
-    }
-    Ok(())
 }

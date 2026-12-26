@@ -499,6 +499,7 @@ fn graphics_text(catalog: Option<&LocalizationCatalog>, key: ExtendedUiTextKey) 
     crate::frontend_ui::extended_localized_text(catalog, key)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_color_map_dialog_contents(
     ui: &mut egui::Ui,
     dialog: &mut ColorMapDialog,
@@ -966,9 +967,7 @@ pub(crate) fn apply_tile_keyboard_navigation(
     tile_count: usize,
     tile_shift_enabled: bool,
 ) -> Option<String> {
-    let Some(response) = responses.get(*selected % GRAPHICS_PAGE_TILES) else {
-        return None;
-    };
+    let response = responses.get(*selected % GRAPHICS_PAGE_TILES)?;
     if !response.has_focus() {
         return None;
     }
@@ -983,10 +982,7 @@ pub(crate) fn apply_tile_keyboard_navigation(
                 && input.consume_key(modifiers, key))
             .then_some(navigation)
         })
-    });
-    let Some(navigation) = navigation else {
-        return None;
-    };
+    })?;
     apply_tile_navigation(selected, responses, tile_count, navigation)
 }
 
@@ -1004,9 +1000,7 @@ pub(crate) fn apply_tile_navigation(
             TileNavigation::NextPage => format!("Already at End (0x{page:X})."),
         });
     }
-    let Some(response) = responses.get(next % GRAPHICS_PAGE_TILES) else {
-        return None;
-    };
+    let response = responses.get(next % GRAPHICS_PAGE_TILES)?;
     *selected = next;
     response.request_focus();
     response.scroll_to_me(Some(egui::Align::Center));

@@ -378,6 +378,7 @@ unsafe extern "C" fn input_state(port: u32, device: u32, index: u32, id: u32) ->
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct Backend {
     api: CoreApi,
     initialized: bool,

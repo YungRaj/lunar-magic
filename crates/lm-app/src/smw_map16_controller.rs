@@ -11,6 +11,8 @@ use std::fmt;
 pub const SMW_COMPLETE_MAP16_FOREGROUND_PAGES: usize = 0x80;
 pub const SMW_COMPLETE_MAP16_PAGES: usize = 0x100;
 
+type EncodedMap16Planes = (Vec<u16>, Vec<u16>, Vec<u16>);
+
 #[derive(Debug)]
 pub enum SmwMap16ControllerError {
     WrongMode(EditorMode),
@@ -76,7 +78,7 @@ impl SmwMap16Controller {
         Ok(())
     }
 
-    fn encoded_planes(&self) -> Result<(Vec<u16>, Vec<u16>, Vec<u16>), SmwMap16ControllerError> {
+    fn encoded_planes(&self) -> Result<EncodedMap16Planes, SmwMap16ControllerError> {
         if self.set.pages.len() != SMW_COMPLETE_MAP16_PAGES {
             return Err(SmwMap16ControllerError::PageCount(self.set.pages.len()));
         }

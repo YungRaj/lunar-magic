@@ -613,35 +613,32 @@ impl NativeMap16BitmapImportSession {
             Map16BitmapAllocationMode::Sequential
         };
         let end = bitmap_map16_allocation_end(start, definitions.len());
-        let reserved_sources = self
-            .preview
-            .options()
-            .use_reserved_map16_for_blank
-            .then(|| {
-                self.preview
-                    .plan()
-                    .map16_tiles
+        let reserved_sources = if self.preview.options().use_reserved_map16_for_blank {
+            self.preview
+                .plan()
+                .map16_tiles
+                .iter()
+                .map(|tile| {
+                    [
+                        tile.top_left,
+                        tile.top_right,
+                        tile.bottom_left,
+                        tile.bottom_right,
+                    ]
                     .iter()
-                    .map(|tile| {
-                        [
-                            tile.top_left,
-                            tile.top_right,
-                            tile.bottom_left,
-                            tile.bottom_right,
-                        ]
-                        .iter()
-                        .all(|subtile| {
-                            self.preview
-                                .plan()
-                                .graphics
-                                .tiles
-                                .get(usize::from(subtile.tile_number()))
-                                .is_some_and(|tile| tile.pixels().iter().all(|pixel| *pixel == 0))
-                        })
+                    .all(|subtile| {
+                        self.preview
+                            .plan()
+                            .graphics
+                            .tiles
+                            .get(usize::from(subtile.tile_number()))
+                            .is_some_and(|tile| tile.pixels().iter().all(|pixel| *pixel == 0))
                     })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let reserved_map16_tile = self.preview.options().reserved_map16_tile;
         let allocation_options = Map16BitmapAllocationOptions {
             start,

@@ -60,6 +60,15 @@ pub const SMW_US_V1_OW_OPT_LIGHTNING_SHARED_PALETTE_HOOK: usize = 0x02_7767;
 /// Descriptor `+0xA4` (`$0032A0` headered -> `$0030A0` logical PC) `+ 0x486`: shared lightning palette table.
 pub const SMW_US_V1_OW_OPT_LIGHTNING_SHARED_PALETTE_SOURCE: usize = 0x00_3526;
 
+/// Descriptor `+0x854 + 0x10`: Merge FG1-2 and SP3-4 VRAM branch (`0xD0` = enabled, `0xF0` = disabled).
+pub const SMW_US_V1_OW_OPT_MERGE_VRAM_BRANCH: usize = 0x07_f9f0;
+/// Descriptor `+0x91C`: Overworld animation runtime marker (`0x22` -> target at `runtime + 0x1A`).
+pub const SMW_US_V1_OW_OPT_MERGE_VRAM_ANIM_HOOK: usize = 0x00_24e3;
+/// Descriptor `+0x860`: Fallback Merge VRAM word offset when animation runtime is absent (`0x7750` / `0x0750`).
+pub const SMW_US_V1_OW_OPT_MERGE_VRAM_WORD_FALLBACK: usize = 0x00_24eb;
+/// Descriptor `+0x584`: Sprite 19 intro-save helper base (`+0x1C` = `"LM"`, `+0x0F` = `0xDA` enabled / `0x6B` disabled).
+pub const SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE: usize = 0x01_bca0;
+
 /// Valid Layer 2 event path reveal speeds from `OverworldOptionsDialogProc` (`$0041D260`).
 pub const OVERWORLD_PATH_REVEAL_SPEEDS: [u8; 15] =
     [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 16, 32, 64, 255];
@@ -122,6 +131,10 @@ pub struct OverworldGameplayOptions {
     pub layer2_path_reveal_speed: u8,
     /// Lightning reads colors from shared ROM palette (`$004B97B0` / `$004B9890`).
     pub lightning_uses_shared_palette: bool,
+    /// Merge FG1-2 and SP3-4 VRAM (`PatchMapperSpecificLevelHeaderHooks`, `$00461B60`).
+    pub merge_fg12_sp34_vram: bool,
+    /// Save after intro message from sprite 19 even when start moved (`$00470A20` / `$00470AD0`).
+    pub save_after_sprite19_intro: bool,
 }
 
 impl Default for OverworldGameplayOptions {
@@ -142,6 +155,8 @@ impl Default for OverworldGameplayOptions {
             disable_layer2_path_fade: false,
             layer2_path_reveal_speed: 6,
             lightning_uses_shared_palette: false,
+            merge_fg12_sp34_vram: false,
+            save_after_sprite19_intro: false,
         }
     }
 }
@@ -335,6 +350,22 @@ pub fn load_smw_us_v1_overworld_gameplay_options_for_mapper(
     };
     let lightning_uses_shared_palette =
         read_u8(SMW_US_V1_OW_OPT_LIGHTNING_SHARED_PALETTE_HOOK)? == 0x22;
+    let merge_fg12_sp34_vram = read_u8(SMW_US_V1_OW_OPT_MERGE_VRAM_BRANCH)? == 0xd0;
+    let sp19_sig = image.read(
+        mapper_rom_offset(mapper, SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE + 0x1c),
+        4,
+    )?;
+    let save_after_sprite19_intro = if sp19_sig[0] == b'L' && sp19_sig[1] == b'M' {
+        let ver = u16::from_le_bytes([sp19_sig[2], sp19_sig[3]]);
+        let op = read_u8(SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE + 0x0f)?;
+        if ver >= 0x0111 {
+            op == 0xda
+        } else {
+            op == 0x22
+        }
+    } else {
+        false
+    };
     Ok(OverworldGameplayOptions {
         allow_start_select_exit: read_u8(SMW_US_V1_OW_OPT_START_SELECT_EXIT)? == 0x10,
         allow_main_map_start_scroll: read_u8(SMW_US_V1_OW_OPT_MAIN_MAP_SCROLL)? != 0,
@@ -354,6 +385,8 @@ pub fn load_smw_us_v1_overworld_gameplay_options_for_mapper(
         disable_layer2_path_fade,
         layer2_path_reveal_speed,
         lightning_uses_shared_palette,
+        merge_fg12_sp34_vram,
+        save_after_sprite19_intro,
     })
 }
 
@@ -602,6 +635,66 @@ pub fn save_smw_us_v1_overworld_gameplay_options_for_mapper(
         });
     }
 
+    // 14. Merge FG1-2 and SP3-4 VRAM ($00461B60 + $004B3290)
+    let merge_branch_cur = read_u8(SMW_US_V1_OW_OPT_MERGE_VRAM_BRANCH)?;
+    if (options.merge_fg12_sp34_vram && merge_branch_cur == 0xf0)
+        || (!options.merge_fg12_sp34_vram && merge_branch_cur == 0xd0)
+    {
+        writes.push(RomWrite {
+            offset: off(SMW_US_V1_OW_OPT_MERGE_VRAM_BRANCH),
+            bytes: vec![if options.merge_fg12_sp34_vram {
+                0xd0
+            } else {
+                0xf0
+            }],
+        });
+    }
+    let merge_word_off = if read_u8(SMW_US_V1_OW_OPT_MERGE_VRAM_ANIM_HOOK)? == 0x22 {
+        let ptr = project
+            .rom
+            .read(off(SMW_US_V1_OW_OPT_MERGE_VRAM_ANIM_HOOK) + 1, 3)?;
+        let snes = u32::from(ptr[0]) | (u32::from(ptr[1]) << 8) | (u32::from(ptr[2]) << 16);
+        snes_to_pc(mapper, snes)
+            .ok()
+            .map(|pc| pc + 0x1a)
+            .unwrap_or_else(|| off(SMW_US_V1_OW_OPT_MERGE_VRAM_WORD_FALLBACK))
+    } else {
+        off(SMW_US_V1_OW_OPT_MERGE_VRAM_WORD_FALLBACK)
+    };
+    if let Ok(word_bytes) = project.rom.read(merge_word_off, 2) {
+        let word = u16::from_le_bytes([word_bytes[0], word_bytes[1]]);
+        if (options.merge_fg12_sp34_vram && word == 0x0750)
+            || (!options.merge_fg12_sp34_vram && word == 0x7750)
+        {
+            let next: u16 = if options.merge_fg12_sp34_vram {
+                0x7750
+            } else {
+                0x0750
+            };
+            writes.push(RomWrite {
+                offset: merge_word_off,
+                bytes: next.to_le_bytes().to_vec(),
+            });
+        }
+    }
+
+    // 15. Save after intro message from sprite 19 ($00470AD0)
+    let sp19_op_off = off(SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE + 0x0f);
+    let sp19_cur = read_u8(SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE + 0x0f)?;
+    if matches!(sp19_cur, 0xda | 0x6b) {
+        let desired = if options.save_after_sprite19_intro {
+            0xda
+        } else {
+            0x6b
+        };
+        if sp19_cur != desired {
+            writes.push(RomWrite {
+                offset: sp19_op_off,
+                bytes: vec![desired],
+            });
+        }
+    }
+
     let mut staged = project.rom.clone();
     for write in &writes {
         staged.write(write.offset, &write.bytes)?;
@@ -744,6 +837,22 @@ mod tests {
             SMW_US_V1_OW_OPT_LIGHTNING_SHARED_PALETTE_HOOK,
             &LIGHTNING_SHARED_PALETTE_ORIG_HOOK,
         );
+        set(&mut bytes, SMW_US_V1_OW_OPT_MERGE_VRAM_BRANCH, &[0xf0]);
+        set(
+            &mut bytes,
+            SMW_US_V1_OW_OPT_MERGE_VRAM_WORD_FALLBACK,
+            &0x0750u16.to_le_bytes(),
+        );
+        set(
+            &mut bytes,
+            SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE + 0x0f,
+            &[0x6b],
+        );
+        set(
+            &mut bytes,
+            SMW_US_V1_OW_OPT_SPRITE19_HELPER_BASE + 0x1c,
+            &[b'L', b'M', 0x11, 0x01],
+        );
         RomImage::from_bytes(bytes).unwrap()
     }
 
@@ -796,6 +905,8 @@ mod tests {
                 disable_layer2_path_fade: true,
                 layer2_path_reveal_speed: 16,
                 lightning_uses_shared_palette: true,
+                merge_fg12_sp34_vram: true,
+                save_after_sprite19_intro: true,
             };
             save_smw_us_v1_overworld_gameplay_options_for_mapper(
                 &mut project,

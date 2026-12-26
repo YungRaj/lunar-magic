@@ -335,7 +335,7 @@ fn render_impl(
         } else {
             entrance_action
         };
-        let secondary_marker = if matches!(render_action, 1 | 2 | 3 | 4 | 5 | 6) {
+        let secondary_marker = if matches!(render_action, 1..=6) {
             crate::vanilla_map16_preview::render_secondary_entrance_marker(
                 &project,
                 &preview.palette,
@@ -402,7 +402,7 @@ fn render_impl(
     } else {
         main_entrance_action
     };
-    let main_entrance_marker = if matches!(main_render_action, 1 | 2 | 3 | 4 | 5 | 6) {
+    let main_entrance_marker = if matches!(main_render_action, 1..=6) {
         crate::vanilla_map16_preview::render_entrance_marker(
             &project,
             &preview.palette,
@@ -1103,12 +1103,12 @@ const fn pristine_standard_sprite_half_color(
     sprite_number: u8,
     definition_index: u16,
 ) -> bool {
-    (level_mode == 0x0c && matches!(sprite_number, 0x38..=0x39))
-        || (level_mode == 0x0c && definition_index == 0x1b8)
+    (level_mode == 0x0c && (matches!(sprite_number, 0x38..=0x39) || definition_index == 0x1b8))
         || sprite_number == 0x90
         || definition_index & 0x8000 != 0
 }
 
+#[allow(clippy::too_many_arguments)]
 fn blit_map16(
     canvas: &mut Canvas,
     atlas: &egui::ColorImage,

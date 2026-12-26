@@ -18,6 +18,7 @@ pub(crate) struct PendingRomPicker {
     future: Pin<Box<dyn Future<Output = Option<PathBuf>>>>,
 }
 
+#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Confirmation {
     DiscardAndOpen,

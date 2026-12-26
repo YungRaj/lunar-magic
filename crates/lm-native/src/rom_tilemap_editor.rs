@@ -1,4 +1,5 @@
 mod form;
+mod preview;
 mod workspace;
 
 use eframe::egui;
@@ -16,6 +17,7 @@ struct RomTilemapEditor {
     kind: TilemapKind,
     workspace: Option<TilemapWorkspace>,
     form: TileForm,
+    preview: preview::TilemapPreviewState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
 }
@@ -26,6 +28,7 @@ impl RomTilemapEditor {
             kind,
             workspace: None,
             form: TileForm::default(),
+            preview: preview::TilemapPreviewState::default(),
             error: None,
             pending_close: None,
         }
@@ -56,6 +59,11 @@ impl RomTilemapEditor {
         match TilemapWorkspace::open(self.kind, app) {
             Ok(workspace) => {
                 self.form = TileForm::default();
+                self.preview.clear();
+                if let Some(project) = app.project() {
+                    self.preview.assets =
+                        Some(preview::TilemapPreviewAssets::load(self.kind, project));
+                }
                 self.workspace = Some(workspace);
                 if let Err(error) = self.load_selected() {
                     self.error = Some(error);
@@ -95,7 +103,8 @@ impl RomTilemapEditor {
                 "{tilemap}",
                 &self.tilemap_name(catalog),
             ))
-            .default_size([520.0, 360.0])
+            .default_size([580.0, 620.0])
+            .vscroll(true)
             .show(context, |ui| {
                 command = self.contents(ui, project_revision, catalog);
             });
@@ -113,7 +122,6 @@ impl RomTilemapEditor {
     ) -> Option<Command> {
         let workspace = self.workspace.as_ref()?;
         let stale = workspace.revision != project_revision;
-        let dirty = workspace.is_dirty();
         let dimensions = crate::frontend_ui::extended_localized_text(
             catalog,
             ExtendedUiTextKey::TilemapDimensionsFormat,
@@ -130,6 +138,20 @@ impl RomTilemapEditor {
                 ),
             );
         }
+        if let Some(workspace_mut) = self.workspace.as_mut() {
+            preview::show_interactive_tilemap_editor(
+                ui,
+                workspace_mut,
+                &mut self.form,
+                &mut self.preview,
+                stale,
+            );
+            ui.separator();
+        }
+        let dirty = self
+            .workspace
+            .as_ref()
+            .is_some_and(TilemapWorkspace::is_dirty);
         egui::Grid::new(format!("rom-{:?}-tilemap-form", self.kind))
             .striped(true)
             .show(ui, |ui| {
@@ -246,11 +268,15 @@ impl RomTilemapEditor {
     }
 
     fn apply_selected(&mut self) -> Result<(), String> {
-        self.form.apply(
+        let result = self.form.apply(
             self.workspace
                 .as_mut()
                 .ok_or_else(|| "tilemap workspace is closed".to_owned())?,
-        )
+        );
+        if result.is_ok() {
+            self.preview.bump();
+        }
+        result
     }
 
     fn prepare_commit(&self, project_revision: u64) -> Result<Option<Command>, String> {
@@ -346,6 +372,7 @@ impl RomTilemapEditor {
 
     fn clear(&mut self) {
         self.workspace = None;
+        self.preview.clear();
         self.pending_close = None;
     }
 

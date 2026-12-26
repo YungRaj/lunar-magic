@@ -458,6 +458,7 @@ const REZNOR_RUNTIME_FIGURES: [(f32, f32); 4] = [(8.0, 3.5), (11.5, 7.0), (8.0, 
 #[cfg(test)]
 const BOWSER_RUNTIME_HELPER_IDS: [u8; 8] = [0xa1, 0xa2, 0xa2, 0x33, 0x33, 0x33, 0x33, 0x7c];
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum CustomCollectionSelection {
     Objects(Vec<lm_level::ObjectRecord>),
@@ -685,6 +686,7 @@ pub(crate) struct VanillaLevelEditor {
     paste_target: Option<EntityPasteTarget>,
     pending_layer2_mode_reset: Option<HeaderForm>,
     error: Option<String>,
+    #[allow(clippy::type_complexity)]
     map16_key: Option<(
         u64,
         u16,
@@ -1719,7 +1721,7 @@ impl VanillaLevelEditor {
         let Some(texture) = self.animated_background_plane_textures.first().cloned() else {
             return;
         };
-        let display_side = ui.available_width().min(256.0).max(128.0);
+        let display_side = ui.available_width().clamp(128.0, 256.0);
         let image_size = egui::vec2(display_side, display_side);
         let viewport_size = egui::vec2(ui.available_width().max(display_side), 280.0);
         ui.label(vanilla_text(
@@ -3543,7 +3545,7 @@ impl VanillaLevelEditor {
         });
     }
 
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     fn object_canvas(
         &mut self,
         ui: &mut egui::Ui,
@@ -3764,9 +3766,7 @@ impl VanillaLevelEditor {
         }
         let canvas_available = ui.available_size();
         let boss_battle = boss_battle_kind(level_mode, &sprite_placements, custom_sprites);
-        let cell = if boss_battle.is_some() {
-            fitted_snes_viewport_cell(canvas_available, self.canvas_zoom_percent())
-        } else if snes_viewport {
+        let cell = if boss_battle.is_some() || snes_viewport {
             fitted_snes_viewport_cell(canvas_available, self.canvas_zoom_percent())
         } else {
             self.canvas_cell()
@@ -4080,17 +4080,15 @@ impl VanillaLevelEditor {
             } else if matches!(
                 self.controller.as_ref().and_then(LevelController::layer2),
                 Some(lm_level::NativeLayer2Data::Objects(_))
-            ) {
-                if ui
-                    .selectable_value(
-                        &mut self.placement_mode,
-                        Some(CanvasPlacementMode::Layer2Object),
-                        vanilla_text(catalog, ExtendedUiTextKey::VanillaLevelPlaceLayer2Object),
-                    )
-                    .clicked()
-                {
-                    self.canvas_pan_mode = false;
-                }
+            ) && ui
+                .selectable_value(
+                    &mut self.placement_mode,
+                    Some(CanvasPlacementMode::Layer2Object),
+                    vanilla_text(catalog, ExtendedUiTextKey::VanillaLevelPlaceLayer2Object),
+                )
+                .clicked()
+            {
+                self.canvas_pan_mode = false;
             }
             ui.end_row();
             // Keep the zoom widgets together when the outer toolbar wraps. Splitting the minus,
@@ -7753,54 +7751,52 @@ impl VanillaLevelEditor {
         }
         let layer2_resize_models = self.active_object_resize_models(layer2_records, custom_objects);
         let layer1_resize_models = self.active_object_resize_models(records, custom_objects);
-        let hit_layer2 = visibility
-            .layer2
-            .then(|| {
-                draw_object_placement_markers(
-                    &overlay_painter,
-                    response.interact_pointer_pos(),
-                    rect,
-                    vertical,
-                    layer2_records,
-                    layer2_placements,
-                    &self.selected_layer2_object_group,
-                    self.selected_layer2_object,
-                    map16_texture,
-                    &layer2_artwork_bounds,
-                    &layer2_resize_models,
-                    cell,
-                    editor_overlays,
-                    matches!(
-                        self.canvas_entity_selection,
-                        Some(CanvasEntitySelection::Layer2Object)
-                    ),
-                )
-            })
-            .unwrap_or_default();
-        let hit = visibility
-            .layer1
-            .then(|| {
-                draw_object_placement_markers(
-                    &overlay_painter,
-                    response.interact_pointer_pos(),
-                    rect,
-                    vertical,
-                    records,
-                    placements,
-                    &self.selected_object_group,
-                    self.selected_object,
-                    map16_texture,
-                    &layer1_artwork_bounds,
-                    &layer1_resize_models,
-                    cell,
-                    editor_overlays,
-                    matches!(
-                        self.canvas_entity_selection,
-                        Some(CanvasEntitySelection::Layer1Object)
-                    ),
-                )
-            })
-            .unwrap_or_default();
+        let hit_layer2 = if visibility.layer2 {
+            draw_object_placement_markers(
+                &overlay_painter,
+                response.interact_pointer_pos(),
+                rect,
+                vertical,
+                layer2_records,
+                layer2_placements,
+                &self.selected_layer2_object_group,
+                self.selected_layer2_object,
+                map16_texture,
+                &layer2_artwork_bounds,
+                &layer2_resize_models,
+                cell,
+                editor_overlays,
+                matches!(
+                    self.canvas_entity_selection,
+                    Some(CanvasEntitySelection::Layer2Object)
+                ),
+            )
+        } else {
+            Default::default()
+        };
+        let hit = if visibility.layer1 {
+            draw_object_placement_markers(
+                &overlay_painter,
+                response.interact_pointer_pos(),
+                rect,
+                vertical,
+                records,
+                placements,
+                &self.selected_object_group,
+                self.selected_object,
+                map16_texture,
+                &layer1_artwork_bounds,
+                &layer1_resize_models,
+                cell,
+                editor_overlays,
+                matches!(
+                    self.canvas_entity_selection,
+                    Some(CanvasEntitySelection::Layer1Object)
+                ),
+            )
+        } else {
+            Default::default()
+        };
         let sprite_limit = visual_smoke_editor_sprite_limit()
             .unwrap_or(sprite_placements.len())
             .min(sprite_placements.len());
@@ -8249,32 +8245,30 @@ impl VanillaLevelEditor {
             && self.placement_mode.is_none()
             && let Some(index) = hit_object
             && let Some(record) = records.get(index)
-        {
-            if self.update_canvas_object_group(
+            && self.update_canvas_object_group(
                 CanvasEntitySelection::Layer1Object,
                 index,
                 additive_selection,
-            ) {
-                self.selected_object = index;
-                self.object_form = ObjectForm::from_record(record);
-                self.object_placement_template = Some(record.clone());
-            }
+            )
+        {
+            self.selected_object = index;
+            self.object_form = ObjectForm::from_record(record);
+            self.object_placement_template = Some(record.clone());
         }
         if selection_pressed
             && self.placement_mode.is_none()
             && hit_object.is_none()
             && let Some(index) = hit_layer2_object
             && let Some(record) = layer2_records.get(index)
-        {
-            if self.update_canvas_object_group(
+            && self.update_canvas_object_group(
                 CanvasEntitySelection::Layer2Object,
                 index,
                 additive_selection,
-            ) {
-                self.selected_layer2_object = index;
-                self.layer2_object_form = ObjectForm::from_record(record);
-                self.layer2_object_placement_template = Some(record.clone());
-            }
+            )
+        {
+            self.selected_layer2_object = index;
+            self.layer2_object_form = ObjectForm::from_record(record);
+            self.layer2_object_placement_template = Some(record.clone());
         }
         if response.clicked()
             && hit_object.is_none()
@@ -12801,7 +12795,7 @@ fn overlap_z_order_permutation(
         .iter()
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
-    for identity in selected_set.iter().copied() {
+    for &identity in &selected_set {
         if !order.contains(&identity) {
             return Err(format!("selected Z-order record {identity} is unavailable"));
         }
@@ -12823,10 +12817,7 @@ fn overlap_z_order_permutation(
         };
         let source_bounds = bounds[&identity];
         let candidates = if increase {
-            reordered[position + 1..]
-                .iter()
-                .copied()
-                .collect::<Vec<_>>()
+            reordered[position + 1..].to_vec()
         } else {
             reordered[..position]
                 .iter()
@@ -13879,6 +13870,7 @@ fn standard_object_definitions_for_tileset(
     Some(definitions)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_object_catalog_entry(
     ui: &mut egui::Ui,
     map16_texture: Option<&egui::TextureHandle>,
@@ -13905,7 +13897,7 @@ fn draw_object_catalog_entry(
             foreground_texture,
             custom_map16,
             preview_rect,
-            &tiles,
+            tiles,
             16.0,
         );
     } else if show_ids {
@@ -13942,6 +13934,7 @@ fn draw_object_catalog_entry(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_extended_object_catalog_entry(
     ui: &mut egui::Ui,
     map16_texture: Option<&egui::TextureHandle>,
@@ -13970,7 +13963,7 @@ fn draw_extended_object_catalog_entry(
             foreground_texture,
             custom_map16,
             preview_rect,
-            &tiles,
+            tiles,
             16.0,
         );
     } else if show_ids {
@@ -14337,6 +14330,7 @@ fn sprite_catalog_preview_mode(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_custom_sprite_catalog_entry(
     ui: &mut egui::Ui,
     texture: Option<&egui::TextureHandle>,
@@ -14926,6 +14920,7 @@ fn draw_primary_entrance_marker(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_primary_entrance_label(
     painter: &egui::Painter,
     canvas: egui::Rect,
@@ -16992,6 +16987,7 @@ fn boss_sprite_graphics_files(kind: Option<BossBattleKind>) -> Option<[usize; 4]
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_boss_battle_arena(
     painter: &egui::Painter,
     _world: egui::Rect,
@@ -26739,8 +26735,10 @@ mod tests {
         assert!(!editor.silver_pow_active);
         editor.toolbar_silver_pow_toggle();
         assert!(editor.silver_pow_active);
-        let mut mode = lm_render::StandardSpritePreviewMode::default();
-        mode.alternate_display = editor.silver_pow_active;
+        let mode = lm_render::StandardSpritePreviewMode {
+            alternate_display: editor.silver_pow_active,
+            ..Default::default()
+        };
         let preview = lm_render::render_lunar_magic_standard_sprite_with_mode(0x0c, mode).unwrap();
         assert_eq!(preview.len(), 1);
         assert_eq!(preview[0].definition_index, 0x115);
@@ -30795,11 +30793,13 @@ mod tests {
 
     #[test]
     fn auto_deselect_clears_every_canvas_domain_only_for_editor_selector_choices() {
-        let mut editor = VanillaLevelEditor::default();
-        editor.selected_object_group = vec![1, 3];
-        editor.selected_layer2_object_group = vec![2];
-        editor.selected_sprite_group = vec![4, 5];
-        editor.canvas_entity_selection = Some(CanvasEntitySelection::Sprite);
+        let mut editor = VanillaLevelEditor {
+            selected_object_group: vec![1, 3],
+            selected_layer2_object_group: vec![2],
+            selected_sprite_group: vec![4, 5],
+            canvas_entity_selection: Some(CanvasEntitySelection::Sprite),
+            ..Default::default()
+        };
 
         editor.prepare_editor_selector_choice();
         assert_eq!(editor.selected_object_group, vec![1, 3]);
@@ -30853,20 +30853,22 @@ mod tests {
 
     #[test]
     fn gfx_display_override_invalidates_only_when_session_values_change() {
-        let mut editor = VanillaLevelEditor::default();
-        editor.map16_key = Some((
-            1,
-            0x105,
-            0,
-            0,
-            0,
-            false,
-            false,
-            false,
-            false,
-            Default::default(),
-            (0, 0, Default::default()),
-        ));
+        let mut editor = VanillaLevelEditor {
+            map16_key: Some((
+                1,
+                0x105,
+                0,
+                0,
+                0,
+                false,
+                false,
+                false,
+                false,
+                Default::default(),
+                (0, 0, Default::default()),
+            )),
+            ..Default::default()
+        };
         editor.set_gfx_display_override(Default::default());
         assert!(editor.map16_key.is_some());
         let mut changed = crate::vanilla_map16_preview::GfxDisplayOverride::default();

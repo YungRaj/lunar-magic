@@ -530,6 +530,7 @@ impl VanillaGraphicsEditor {
         overlay_current_graphics_file(cache, &assignments, file, &tiles)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tile_list(
         &mut self,
         ui: &mut egui::Ui,
@@ -757,12 +758,12 @@ impl VanillaGraphicsEditor {
     ) {
         let tile = self.edit_tile.clone().or_else(|| {
             self.internal_cache_unlocked
-                .then(|| self.internal_cache.as_ref())
+                .then_some(self.internal_cache.as_ref())
                 .flatten()
                 .and_then(|cache| cache.tiles.get(self.selected_tile))
                 .or_else(|| {
                     (!self.internal_cache_unlocked)
-                        .then(|| self.controller.as_ref())
+                        .then_some(self.controller.as_ref())
                         .flatten()
                         .and_then(|controller| controller.graphics().tiles.get(self.selected_tile))
                 })

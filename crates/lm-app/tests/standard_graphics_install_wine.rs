@@ -229,11 +229,11 @@ fn lunar_magic_reexports_rust_standard_and_exgfx_across_legacy_migration() {
     )
     .unwrap();
     run_export(&wine, &lunar_magic, &legacy.0, "legacy-upgraded.smc");
-    for number in 0..0x34 {
+    for (number, expected) in files.iter().enumerate().take(0x34) {
         let name = format!("GFX{number:02X}.bin");
         assert_eq!(
             fs::read(legacy.0.join("Graphics").join(&name)).unwrap(),
-            files[number],
+            *expected,
             "legacy-upgraded {name}"
         );
     }
@@ -336,11 +336,11 @@ fn lunar_magic_reexports_rust_standard_and_exgfx_across_legacy_migration() {
         "-ExportExGFX",
         "headerless.smc",
     );
-    for number in 0..0x34 {
+    for (number, expected) in files.iter().enumerate().take(0x34) {
         let name = format!("GFX{number:02X}.bin");
         assert_eq!(
             fs::read(headerless.0.join("Graphics").join(&name)).unwrap(),
-            files[number],
+            *expected,
             "headerless {name}"
         );
     }
@@ -401,11 +401,11 @@ fn lunar_magic_reexports_rust_standard_and_exgfx_across_legacy_migration() {
         "-ExportExGFX",
         "fast-lorom.smc",
     );
-    for number in 0..0x34 {
+    for (number, expected) in files.iter().enumerate().take(0x34) {
         let name = format!("GFX{number:02X}.bin");
         assert_eq!(
             fs::read(fast.0.join("Graphics").join(&name)).unwrap(),
-            files[number],
+            *expected,
             "Fast LoROM {name}"
         );
     }
@@ -452,11 +452,11 @@ fn lunar_magic_reexports_rust_standard_and_exgfx_across_legacy_migration() {
         "-ExportExGFX",
         "exlorom.smc",
     );
-    for number in 0..0x34 {
+    for (number, expected) in files.iter().enumerate().take(0x34) {
         let name = format!("GFX{number:02X}.bin");
         assert_eq!(
             fs::read(exlorom.0.join("Graphics").join(&name)).unwrap(),
-            files[number],
+            *expected,
             "ExLoROM {name}"
         );
     }
@@ -488,11 +488,11 @@ fn lunar_magic_reexports_rust_standard_and_exgfx_across_legacy_migration() {
         "-ExportExGFX",
         "exlorom.smc",
     );
-    for number in 0..0x34 {
+    for (number, expected) in files.iter().enumerate().take(0x34) {
         let name = format!("GFX{number:02X}.bin");
         assert_eq!(
             fs::read(exlorom.0.join("Graphics").join(&name)).unwrap(),
-            files[number],
+            *expected,
             "LZ3 ExLoROM {name}"
         );
     }
@@ -540,11 +540,11 @@ fn lunar_magic_reexports_rust_standard_and_exgfx_across_legacy_migration() {
         "-ExportExGFX",
         "rust-exlorom.smc",
     );
-    for number in 0..0x34 {
+    for (number, expected) in files.iter().enumerate().take(0x34) {
         let name = format!("GFX{number:02X}.bin");
         assert_eq!(
             fs::read(rust.0.join("Graphics").join(&name)).unwrap(),
-            files[number],
+            *expected,
             "Lunar Magic did not re-export Rust LZ3 ExLoROM {name}"
         );
     }

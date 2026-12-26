@@ -367,7 +367,11 @@ mod tests {
     fn table() -> NativeCustomOverworldSpriteTable {
         NativeCustomOverworldSpriteTable {
             maps: std::array::from_fn(|map| {
-                (map == 2).then(|| vec![sprite(5)]).unwrap_or_default()
+                if map == 2 {
+                    vec![sprite(5)]
+                } else {
+                    Vec::new()
+                }
             }),
         }
     }

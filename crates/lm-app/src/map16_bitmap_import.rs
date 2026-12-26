@@ -2021,7 +2021,7 @@ mod tests {
         assert!(matches!(bits, 1 | 4 | 8));
         assert_eq!(palette.len(), 1_usize << bits);
         assert_eq!(indices.len(), width * height);
-        let row_bytes = (width * usize::from(bits) + 7) / 8;
+        let row_bytes = (width * usize::from(bits)).div_ceil(8);
         let stride = (row_bytes + 3) & !3;
         let pixel_offset = 26 + palette.len() * 3;
         let mut bytes = vec![0; pixel_offset + stride * height];
@@ -2244,7 +2244,7 @@ mod tests {
     ) -> Vec<u8> {
         assert!(matches!(bits, 1 | 2 | 4 | 8));
         assert_eq!(indices.len(), width * height);
-        let row_bytes = (width * usize::from(bits) + 7) / 8;
+        let row_bytes = (width * usize::from(bits)).div_ceil(8);
         let stride = (row_bytes + 3) & !3;
         let pixel_offset = 54 + palette.len() * 4;
         let mut bytes = vec![0; pixel_offset + stride * height];

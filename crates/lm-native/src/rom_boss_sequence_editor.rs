@@ -1,4 +1,5 @@
 mod form;
+mod preview;
 mod workspace;
 
 use eframe::egui;
@@ -16,6 +17,7 @@ enum PendingClose {
 pub(crate) struct RomBossSequenceEditor {
     workspace: Option<BossSequenceWorkspace>,
     form: BossTileForm,
+    preview: preview::BossPreviewState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
 }
@@ -57,6 +59,7 @@ impl RomBossSequenceEditor {
             Ok(workspace) => {
                 self.form = BossTileForm::default();
                 self.form.load(&workspace).ok();
+                self.preview.sync(&workspace, 0);
                 self.workspace = Some(workspace);
                 self.error = None;
             }
@@ -89,7 +92,8 @@ impl RomBossSequenceEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, ExtendedUiTextKey::BossMessageTitle))
-                .default_size([520.0, 340.0])
+                .default_size([540.0, 520.0])
+                .vscroll(true)
                 .show(context, |ui| {
                     command = self.contents(ui, project_revision, catalog)
                 });
@@ -177,6 +181,17 @@ impl RomBossSequenceEditor {
                 },
             ));
         });
+        if let Some(workspace_mut) = self.workspace.as_mut()
+            && let Err(error) = preview::show_boss_message_preview(
+                ui,
+                workspace_mut,
+                &mut self.form,
+                &mut self.preview,
+                stale,
+            )
+        {
+            self.error = Some(error);
+        }
         command
     }
 
@@ -189,11 +204,16 @@ impl RomBossSequenceEditor {
     }
 
     fn apply_selected(&mut self) -> Result<(), String> {
-        self.form.apply(
-            self.workspace
-                .as_mut()
-                .ok_or_else(|| "boss-sequence workspace is closed".to_owned())?,
-        )
+        let workspace = self
+            .workspace
+            .as_mut()
+            .ok_or_else(|| "boss-sequence workspace is closed".to_owned())?;
+        self.form.apply(workspace)?;
+        let message = usize::from_str_radix(self.form.message.trim(), 16)
+            .unwrap_or(0)
+            .min(6);
+        self.preview.sync(workspace, message);
+        Ok(())
     }
 
     fn prepare_commit(&self, project_revision: u64) -> Result<Option<Command>, String> {
@@ -256,6 +276,7 @@ impl RomBossSequenceEditor {
     fn clear(&mut self) {
         self.workspace = None;
         self.form.clear_selection();
+        self.preview.clear();
         self.pending_close = None;
     }
 

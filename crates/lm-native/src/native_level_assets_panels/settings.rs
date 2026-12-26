@@ -280,11 +280,13 @@ mod tests {
 
     #[test]
     fn aggregate_layer3_form_emits_validated_semantic_intent() {
-        let mut form = crate::expanded_settings_editor_form::ExpandedSettingsForm::default();
-        form.layer3_enabled = true;
-        form.layer3_file = "ABC".into();
-        form.layer3_length_selector = 2;
-        form.layer3_offset_selector = 3;
+        let mut form = crate::expanded_settings_editor_form::ExpandedSettingsForm {
+            layer3_enabled: true,
+            layer3_file: "ABC".into(),
+            layer3_length_selector: 2,
+            layer3_offset_selector: 3,
+            ..Default::default()
+        };
         assert!(matches!(
             layer3_tilemap_edit(&form).unwrap(),
             NativeLevelAssetsControllerEdit::Layer3TilemapSettings {
@@ -298,8 +300,10 @@ mod tests {
 
     #[test]
     fn aggregate_layer3_mode_form_emits_all_packed_bits() {
-        let mut form = crate::expanded_settings_editor_form::ExpandedSettingsForm::default();
-        form.layer3_expanded_mode = "89ABCDEF".into();
+        let form = crate::expanded_settings_editor_form::ExpandedSettingsForm {
+            layer3_expanded_mode: "89ABCDEF".into(),
+            ..Default::default()
+        };
         assert_eq!(form.layer3_expanded_mode().unwrap().packed(), 0x89ab_cdef);
     }
 }

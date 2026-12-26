@@ -344,6 +344,7 @@ pub(crate) fn render_composed_overworld_viewport_canvas(
     lm_render::Canvas::from_pixels(256, 224, frame_pixels).map_err(|error| error.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_layer_texture(
     context: &egui::Context,
     layer: &lm_overworld::OverworldLayer,
@@ -439,6 +440,7 @@ pub(crate) fn render_full_plane_overworld_canvas(
     lm_render::Canvas::from_pixels(512, 512, pixels).map_err(|error| error.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_full_plane_overworld_texture(
     context: &egui::Context,
     layer: &lm_overworld::OverworldLayer,
@@ -1283,7 +1285,7 @@ fn apply_builtin_overworld_animation(
                 continue;
             }
             let frame = if group < 2 {
-                boundary.saturating_add(1) / 2 & 7
+                (boundary.saturating_add(1) / 2) & 7
             } else {
                 boundary & 7
             };
@@ -1588,17 +1590,17 @@ mod tests {
     fn native_custom_sprite_hit_test_uses_rendered_label_geometry_on_the_selected_map() {
         let custom = NativeCustomOverworldSpriteTable {
             maps: std::array::from_fn(|map| {
-                (map == 1)
-                    .then(|| {
-                        vec![NativeCustomOverworldSprite {
-                            id: 3,
-                            x: 48,
-                            y: 24,
-                            screen: 0,
-                            extra: Vec::new(),
-                        }]
-                    })
-                    .unwrap_or_default()
+                if map == 1 {
+                    vec![NativeCustomOverworldSprite {
+                        id: 3,
+                        x: 48,
+                        y: 24,
+                        screen: 0,
+                        extra: Vec::new(),
+                    }]
+                } else {
+                    Vec::new()
+                }
             }),
         };
         let native = lm_render::NativeOverworldAppearancePair {
@@ -1794,7 +1796,7 @@ mod tests {
             initial_colors: [7; 8],
         };
         let mut palette = Palette {
-            colors: (0..256).map(|index| Bgr555(index)).collect(),
+            colors: (0..256).map(Bgr555).collect(),
         };
         apply_builtin_overworld_palette_animation(
             &mut palette,
@@ -1870,7 +1872,7 @@ mod tests {
             initial_colors: [7; 8],
         };
         let mut palette = Palette {
-            colors: (0..256).map(|index| Bgr555(index)).collect(),
+            colors: (0..256).map(Bgr555).collect(),
         };
         apply_builtin_overworld_palette_animation(
             &mut palette,

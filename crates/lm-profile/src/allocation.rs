@@ -850,11 +850,22 @@ mod tests {
 
         let layout =
             crate::smw_us_v1_overworld_animation_options_layout_for_mapper(lm_rom::Mapper::ExLoRom);
-        let marker = match layout.feature_installation {
-            lm_project::InstalledLayout::Alternatives { primary, .. } => primary.marker.offset,
+        let (marker, expected) = match layout.feature_installation {
+            lm_project::InstalledLayout::Alternatives { primary, .. } => {
+                (primary.marker.offset, primary.marker.expected)
+            }
             _ => unreachable!(),
         };
-        let partial = lm_rom::RomImage::from_bytes(vec![0xff; marker + 1]).unwrap();
+        let mut partial = lm_rom::RomImage::from_bytes(vec![0xff; marker + 1]).unwrap();
+        // Without the installation marker present, a partial image skips optional protection.
+        protect_smw_us_v1_overworld_animation_options(
+            &mut policy,
+            &partial,
+            lm_rom::Mapper::ExLoRom,
+        )
+        .unwrap();
+        // With the authenticated installation marker present, truncated companion fields fail closed.
+        partial.write(marker, &[expected]).unwrap();
         let error = protect_smw_us_v1_overworld_animation_options(
             &mut policy,
             &partial,

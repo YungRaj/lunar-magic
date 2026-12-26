@@ -109,6 +109,7 @@ fn wait_for_launcher(mut launcher: Child) {
     panic!("Lunar Magic did not close after the entrance-dialog oracle");
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drive_dialog(
     root: &Path,
     lunar_magic: &Path,

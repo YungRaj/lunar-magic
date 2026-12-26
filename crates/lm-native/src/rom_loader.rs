@@ -21,6 +21,7 @@ struct HeaderPrompt {
     headered: Vec<u8>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum RomLoadWorkerResult {
     Prepared(PreparedRomOpen),
     HeaderRequired {
@@ -35,18 +36,10 @@ struct RunningRomLoad {
     path: PathBuf,
 }
 
+#[derive(Default)]
 pub(crate) struct RomLoader {
     running: Option<RunningRomLoad>,
     header_prompt: Option<HeaderPrompt>,
-}
-
-impl Default for RomLoader {
-    fn default() -> Self {
-        Self {
-            running: None,
-            header_prompt: None,
-        }
-    }
 }
 
 impl RomLoader {

@@ -107,29 +107,28 @@ fn lunar_magic_bitmap_capture_matches_rust_palette_and_graphics() {
     );
 
     let mut expected_definitions = decode_map16_definitions(&map16_before);
-    let reserved_sources = options
-        .use_reserved_map16_for_blank
-        .then(|| {
-            plan.map16_tiles
+    let reserved_sources = if options.use_reserved_map16_for_blank {
+        plan.map16_tiles
+            .iter()
+            .map(|tile| {
+                [
+                    tile.top_left,
+                    tile.top_right,
+                    tile.bottom_left,
+                    tile.bottom_right,
+                ]
                 .iter()
-                .map(|tile| {
-                    [
-                        tile.top_left,
-                        tile.top_right,
-                        tile.bottom_left,
-                        tile.bottom_right,
-                    ]
-                    .iter()
-                    .all(|subtile| {
-                        plan.graphics
-                            .tiles
-                            .get(usize::from(subtile.tile_number()))
-                            .is_some_and(|tile| tile.pixels().iter().all(|pixel| *pixel == 0))
-                    })
+                .all(|subtile| {
+                    plan.graphics
+                        .tiles
+                        .get(usize::from(subtile.tile_number()))
+                        .is_some_and(|tile| tile.pixels().iter().all(|pixel| *pixel == 0))
                 })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     let definition_count = expected_definitions.len();
     let allocation_end = if options.map16_allocation_start < 0x8000 {
         definition_count.min(0x8000)

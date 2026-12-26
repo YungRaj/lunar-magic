@@ -494,7 +494,7 @@ pub fn save_smw_us_v1_overworld_silent_events_for_mapper(
                 reclaim_if_rats(&mut raw, flags_ptr);
                 reclaim_if_rats(&mut raw, source_ptr);
                 reclaim_if_rats(&mut raw, dest_ptr);
-                (helper_offset, group_count.max(DEFAULT_GROUP_COUNT).min(255))
+                (helper_offset, group_count.clamp(DEFAULT_GROUP_COUNT, 255))
             }
             other => {
                 if let Some(SmwUsV1OverworldSilentEventStorage::Legacy {

@@ -1399,6 +1399,8 @@ fn flip_sig_4x4(sig: &[[u8; 3]; 16], fx: bool, fy: bool) -> [[u8; 3]; 16] {
     out
 }
 
+type DedupFitResult = (Vec<[u8; 64]>, Vec<(usize, u16)>, usize, usize);
+
 fn dedup_and_fit_tiles(
     raw_tiles: &[([u8; 64], usize)],
     protected: &[bool],
@@ -1406,7 +1408,7 @@ fn dedup_and_fit_tiles(
     col_offset: usize,
     budget: usize,
     flip_dedup: bool,
-) -> (Vec<[u8; 64]>, Vec<(usize, u16)>, usize, usize) {
+) -> DedupFitResult {
     let mut index_map: HashMap<[u8; 64], usize> = HashMap::new();
     let mut uniques: Vec<[u8; 64]> = Vec::new();
     let mut unique_rows: Vec<usize> = Vec::new();
@@ -1463,17 +1465,17 @@ fn dedup_and_fit_tiles(
     }
 
     let mut row_luts: [[Rgb8; 8]; 8] = [[Rgb8::default(); 8]; 8];
-    for row in 0..8 {
-        row_luts[row][0] = palette
+    for (row, lut) in row_luts.iter_mut().enumerate() {
+        lut[0] = palette
             .colors
             .first()
             .copied()
             .unwrap_or(Bgr555(0))
             .to_rgb8();
-        for c in 1..8 {
-            row_luts[row][c] = palette
+        for (offset, entry) in lut[1..8].iter_mut().enumerate() {
+            *entry = palette
                 .colors
-                .get(row * 16 + col_offset + (c - 1))
+                .get(row * 16 + col_offset + offset)
                 .copied()
                 .unwrap_or(Bgr555(0))
                 .to_rgb8();
@@ -1822,9 +1824,7 @@ mod tests {
         }
         // One high-contrast unprotected distractor
         let mut distractor = [1u8; 64];
-        for i in 0..32 {
-            distractor[i] = 7;
-        }
+        distractor[..32].fill(7);
         raw_tiles.push((distractor, 4));
         protected.push(false);
         // One subtle unique protected hero tile (1 pixel different from [1; 64])

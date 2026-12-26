@@ -12,21 +12,11 @@ const OBJECT_SUCCESS_STATUS: &str = "Saved selected objects to Custom Collection
 const SPRITE_SUCCESS_STATUS: &str = "Saved selected sprites to Custom Collection of Sprites file.";
 const ORIGINAL_SPRITE_DIALOG_ID: u16 = 0x040a;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct CustomCollectionAppendDialog {
     open: bool,
     selection: Option<CustomCollectionSelection>,
     description: String,
-}
-
-impl Default for CustomCollectionAppendDialog {
-    fn default() -> Self {
-        Self {
-            open: false,
-            selection: None,
-            description: String::new(),
-        }
-    }
 }
 
 impl CustomCollectionAppendDialog {
@@ -191,7 +181,9 @@ fn append_selection(
     }
 }
 
-fn load_pair(first: &Path, second: &Path) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+type SidecarPairBytes = (Vec<u8>, Vec<u8>);
+
+fn load_pair(first: &Path, second: &Path) -> Result<Option<SidecarPairBytes>, String> {
     let first_exists = first.try_exists().map_err(|e| e.to_string())?;
     let second_exists = second.try_exists().map_err(|e| e.to_string())?;
     match (first_exists, second_exists) {

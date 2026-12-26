@@ -6,14 +6,12 @@ use std::{
 
 pub(crate) const MAX_ROM_FILE_LEN: u64 = 32 * 1024 * 1024 + 512;
 
-pub(crate) fn choose_rom_async() -> impl std::future::Future<Output = Option<PathBuf>> + 'static {
-    async {
-        rfd::AsyncFileDialog::new()
-            .add_filter("SNES ROM", &["smc", "sfc"])
-            .pick_file()
-            .await
-            .map(|handle| handle.path().to_owned())
-    }
+pub(crate) async fn choose_rom_async() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .add_filter("SNES ROM", &["smc", "sfc"])
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_owned())
 }
 
 pub(crate) fn choose_map16_bitmap() -> Option<PathBuf> {
@@ -253,6 +251,27 @@ pub(crate) fn choose_graphics_ownership() -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter("Graphics ownership evidence", &["lmgfxown"])
         .pick_file()
+}
+
+pub(crate) fn choose_overworld_palette_import_path() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Import Overworld Palette")
+        .add_filter("Overworld palettes", &["mw3", "tpl", "pal"])
+        .pick_file()
+}
+
+pub(crate) fn choose_overworld_palette_export_path(
+    submap: usize,
+    special_world: bool,
+) -> Option<PathBuf> {
+    let suffix = if special_world { "_special" } else { "" };
+    rfd::FileDialog::new()
+        .set_title("Export Overworld Palette")
+        .add_filter("Lunar Magic palette (.mw3)", &["mw3"])
+        .add_filter("Tile Layer Pro palette (.tpl)", &["tpl"])
+        .add_filter("RGB24 palette (.pal)", &["pal"])
+        .set_file_name(format!("overworld_submap_{submap:02X}{suffix}.mw3"))
+        .save_file()
 }
 
 pub(crate) fn choose_raw_graphics() -> Option<PathBuf> {

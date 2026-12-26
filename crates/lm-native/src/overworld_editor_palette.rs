@@ -183,6 +183,7 @@ impl OverworldPalettePanel {
             })
     }
 
+    #[allow(clippy::type_complexity)]
     fn palette_clipboard_grid(
         &mut self,
         ui: &mut egui::Ui,

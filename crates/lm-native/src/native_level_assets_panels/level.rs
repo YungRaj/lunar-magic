@@ -136,7 +136,7 @@ impl AggregatePanels {
             return Some(
                 self.header
                     .edits()
-                    .map(|edits| NativeLevelAssetsControllerEdit::Level(edits))
+                    .map(NativeLevelAssetsControllerEdit::Level)
                     .map_err(|error| error.to_string()),
             );
         }
@@ -508,44 +508,6 @@ fn spawn_settings_edit(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn complete_aggregate_level_panel_has_no_literal_widget_text() {
-        let source = include_str!("level.rs");
-        for literal_widget in [
-            "ui.heading(\"",
-            "ui.label(\"",
-            "ui.button(\"",
-            "Button::new(\"",
-            ".text(\"",
-            "ui.collapsing(\"",
-        ] {
-            assert!(
-                !source.contains(literal_widget),
-                "aggregate Level panel regressed to fixed widget text: {literal_widget}"
-            );
-        }
-    }
-
-    #[test]
-    fn installed_spawn_form_emits_bounded_semantic_intent() {
-        assert!(matches!(
-            spawn_settings_edit(3, true).unwrap(),
-            NativeLevelAssetsControllerEdit::SpriteSpawnProperties {
-                vertical_range: 3,
-                smart_spawn: true,
-            }
-        ));
-        assert_eq!(
-            spawn_settings_edit(4, false).unwrap_err(),
-            "sprite vertical spawn range must be in 0..=3, got 4"
-        );
-    }
-}
-
 fn semantic_field_row(ui: &mut egui::Ui, label: &str, value: &mut u8, maximum: u8) {
     ui.label(label);
     ui.add(egui::DragValue::new(value).range(0..=maximum));
@@ -649,4 +611,42 @@ fn header_row(ui: &mut egui::Ui, label: &str, value: &mut u8, maximum: u8) {
             .hexadecimal(2, false, true),
     );
     ui.end_row();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complete_aggregate_level_panel_has_no_literal_widget_text() {
+        let source = include_str!("level.rs");
+        for literal_widget in [
+            "ui.heading(\"",
+            "ui.label(\"",
+            "ui.button(\"",
+            "Button::new(\"",
+            ".text(\"",
+            "ui.collapsing(\"",
+        ] {
+            assert!(
+                !source.contains(literal_widget),
+                "aggregate Level panel regressed to fixed widget text: {literal_widget}"
+            );
+        }
+    }
+
+    #[test]
+    fn installed_spawn_form_emits_bounded_semantic_intent() {
+        assert!(matches!(
+            spawn_settings_edit(3, true).unwrap(),
+            NativeLevelAssetsControllerEdit::SpriteSpawnProperties {
+                vertical_range: 3,
+                smart_spawn: true,
+            }
+        ));
+        assert_eq!(
+            spawn_settings_edit(4, false).unwrap_err(),
+            "sprite vertical spawn range must be in 0..=3, got 4"
+        );
+    }
 }

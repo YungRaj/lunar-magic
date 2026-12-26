@@ -36,7 +36,7 @@ pub(crate) struct VanillaMap16Preview {
     pub(crate) tileset_tiles: usize,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct VanillaAnimationViewState {
     pub(crate) blue_pow_active: bool,
     pub(crate) silver_pow_active: bool,
@@ -44,19 +44,6 @@ pub(crate) struct VanillaAnimationViewState {
     pub(crate) two_bpp_mode: u8,
     pub(crate) layer3_16x16_mode: u8,
     pub(crate) gfx_display_override: GfxDisplayOverride,
-}
-
-impl Default for VanillaAnimationViewState {
-    fn default() -> Self {
-        Self {
-            blue_pow_active: false,
-            silver_pow_active: false,
-            conditional: lm_render::LunarMagicConditionalViewState::default(),
-            two_bpp_mode: 0,
-            layer3_16x16_mode: 0,
-            gfx_display_override: GfxDisplayOverride::default(),
-        }
-    }
 }
 
 /// Lunar Magic's session-only `GFX Display Override` values.
@@ -513,12 +500,15 @@ pub(crate) fn load_profiled_internal_graphics_cache_with_berry_conversion(
 
     populate_profiled_exanimation_source_banks(&project, profile.graphics, &mut cache)?;
     if let Some(assets) = external_sprite_assets {
-        for index in INTERNAL_EXTERNAL_SPRITE_START
-            ..INTERNAL_EXTERNAL_SPRITE_START + INTERNAL_EXTERNAL_SPRITE_TILES
+        for (offset, slot) in cache[INTERNAL_EXTERNAL_SPRITE_START
+            ..INTERNAL_EXTERNAL_SPRITE_START + INTERNAL_EXTERNAL_SPRITE_TILES]
+            .iter_mut()
+            .enumerate()
         {
-            let global = u16::try_from(index).expect("internal cache index fits u16");
+            let global = u16::try_from(INTERNAL_EXTERNAL_SPRITE_START + offset)
+                .expect("internal cache index fits u16");
             if let Some(tile) = assets.graphics_tile(global) {
-                cache[index] = tile.clone();
+                *slot = tile.clone();
             }
         }
     }
@@ -537,7 +527,7 @@ fn profiled_auxiliary_graphics_file(
         .iter()
         .filter(|record| record.command_id() == 0x25)
         .map(lm_level::ObjectRecord::parameter)
-        .last()
+        .next_back()
         .filter(|file| *file != 0)
         .map(|file| u16::from(file - 1))
 }
@@ -736,6 +726,7 @@ pub(crate) fn render_with_animation_view_state(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_with_animation_view_state_and_background_bank(
     rom_bytes: Vec<u8>,
     level: u16,
@@ -1283,7 +1274,8 @@ fn render_entrance_marker_with_helpers(
 ) -> Result<egui::ColorImage, String> {
     // Horizontal action-0 path in `RenderConfiguredLevelEntrance` @ 004CC660. Lunar Magic places
     // editor-only Map16 $300 at Y+2 and $310 at Y+18. These are their live sidecar definitions.
-    let (width, height, parts): (usize, usize, &[([u16; 4], usize, usize)]) = match action {
+    type EntranceMarkerPart = ([u16; 4], usize, usize);
+    let (width, height, parts): (usize, usize, &[EntranceMarkerPart]) = match action {
         // Actions 1 and 2 use their own `$303/$313` and `$302/$312` GFX32 definitions. These
         // values are the live Lunar Magic 3.63 sidecar entries for an untouched SMW ROM.
         1 => (
@@ -2678,9 +2670,7 @@ pub(crate) fn render_boss_room_graphics_atlas(
         1,
         VanillaAnimationViewState::default(),
     )?;
-    for offset in 0..4 {
-        materialized[0x180 + offset] = castle[0x70 + offset].clone();
-    }
+    materialized[0x180..0x184].clone_from_slice(&castle[0x70..0x74]);
     Ok(render_foreground_graphics_atlas(&materialized, &palette))
 }
 

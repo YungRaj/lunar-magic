@@ -27,6 +27,7 @@ enum RestrictionStage {
     Persisting,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum LevelAccessRestrictionAction {
     Restrict(Command),
     CreateRestorePoint,

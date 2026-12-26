@@ -306,9 +306,7 @@ impl RomMwlImportDialog {
         &mut self,
         catalog: Option<&LocalizationCatalog>,
     ) -> Option<u16> {
-        let Some(pending) = self.pending_commit.take() else {
-            return None;
-        };
+        let pending = self.pending_commit.take()?;
         self.status = Some(format_text(
             catalog,
             ExtendedUiTextKey::MwlImportInsertedFormat,

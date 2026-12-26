@@ -9,6 +9,7 @@ use lm_graphics::{Bgr555, PaletteChange, PaletteEntryOwner, Rgb8};
 mod commit;
 mod lifecycle;
 mod ownership;
+mod tools;
 pub(crate) mod transfer;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,6 +55,9 @@ pub(crate) struct RomPaletteEditor {
     palette_mask: Vec<u8>,
     palette_mask_edit: bool,
     palette_paste_target: Option<PalettePasteTarget>,
+    interp_anchor: Option<usize>,
+    undo_stack: Vec<Vec<Bgr555>>,
+    redo_stack: Vec<Vec<Bgr555>>,
 }
 
 impl RomPaletteEditor {
@@ -207,6 +211,35 @@ impl RomPaletteEditor {
         self.raw_palette_file_controls(ui, stale, revision, catalog);
         self.palette_mask_controls(ui, catalog);
         let palette_locked = stale || self.transfer_loader.is_running();
+        let (shortcut_undo, shortcut_redo) = if !palette_locked && !ui.ctx().wants_keyboard_input()
+        {
+            ui.input_mut(|input| {
+                (
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z),
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::Y),
+                )
+            })
+        } else {
+            (false, false)
+        };
+        if shortcut_undo {
+            self.undo_palette();
+        } else if shortcut_redo {
+            self.redo_palette();
+        }
+        if let Some(action) = tools::show_palette_history_and_interp_bar(
+            ui,
+            palette_locked,
+            !self.undo_stack.is_empty(),
+            !self.redo_stack.is_empty(),
+            self.interp_anchor,
+        ) {
+            match action {
+                tools::PaletteToolAction::Undo => self.undo_palette(),
+                tools::PaletteToolAction::Redo => self.redo_palette(),
+                tools::PaletteToolAction::ClearInterpolationAnchor => self.interp_anchor = None,
+            }
+        }
         ui.add_enabled_ui(!palette_locked, |ui| {
             self.palette_surface(ui, palette_locked, pasted, catalog);
         });
@@ -312,6 +345,8 @@ impl RomPaletteEditor {
                             let rgb = color.to_rgb8();
                             let label = if self.palette_mask[index] == 0 {
                                 "X"
+                            } else if self.interp_anchor == Some(index) {
+                                "◆"
                             } else if index == self.selected {
                                 "•"
                             } else {
@@ -391,6 +426,28 @@ impl RomPaletteEditor {
                                         Ok(Some(changes)) => native_paste = Some(Ok(changes)),
                                         Ok(None) => self.palette_paste_target = Some(target),
                                         Err(error) => native_paste = Some(Err(error)),
+                                    }
+                                } else if modifiers.alt {
+                                    if let Some(start) = self.interp_anchor.take() {
+                                        let linear_rgb =
+                                            ui.input(|input| input.key_down(egui::Key::Z));
+                                        if let Some(ownership) = self
+                                            .workspace
+                                            .as_ref()
+                                            .map(|w| w.controller.ownership())
+                                            && let Some(changes) = tools::interpolate_palette_range(
+                                                colors,
+                                                ownership,
+                                                start,
+                                                index,
+                                                modifiers.shift,
+                                                linear_rgb,
+                                            )
+                                        {
+                                            native_paste = Some(Ok(changes));
+                                        }
+                                    } else {
+                                        self.interp_anchor = Some(index);
                                     }
                                 }
                             }
@@ -527,6 +584,14 @@ impl RomPaletteEditor {
                 }),
             }]));
         }
+        if let Some(next_color) =
+            tools::show_snes_5bit_color_controls(ui, !stale && editable, color)
+        {
+            self.apply(PaletteControllerEdit::ApplyChanges(vec![PaletteChange {
+                index: self.selected,
+                color: next_color,
+            }]));
+        }
     }
 
     fn palette_mask_controls(&mut self, ui: &mut egui::Ui, catalog: Option<&LocalizationCatalog>) {
@@ -563,8 +628,67 @@ impl RomPaletteEditor {
             self.error = Some("palette workspace is closed".into());
             return;
         };
+        let before = workspace.controller.palette().colors.clone();
         if let Err(error) = workspace.controller.apply_edits(&[edit]) {
             self.error = Some(error.to_string());
+        } else if workspace.controller.palette().colors != before {
+            self.undo_stack.push(before);
+            if self.undo_stack.len() > 64 {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+    }
+
+    fn undo_palette(&mut self) {
+        let Some(previous) = self.undo_stack.pop() else {
+            return;
+        };
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        let current = workspace.controller.palette().colors.clone();
+        let changes: Vec<PaletteChange> = previous
+            .iter()
+            .enumerate()
+            .filter(|&(index, &color)| current.get(index).copied() != Some(color))
+            .map(|(index, &color)| PaletteChange { index, color })
+            .collect();
+        if !changes.is_empty()
+            && let Err(error) = workspace
+                .controller
+                .apply_edits(&[PaletteControllerEdit::ApplyChanges(changes)])
+        {
+            self.error = Some(error.to_string());
+            self.undo_stack.push(previous);
+        } else {
+            self.redo_stack.push(current);
+        }
+    }
+
+    fn redo_palette(&mut self) {
+        let Some(next) = self.redo_stack.pop() else {
+            return;
+        };
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        let current = workspace.controller.palette().colors.clone();
+        let changes: Vec<PaletteChange> = next
+            .iter()
+            .enumerate()
+            .filter(|&(index, &color)| current.get(index).copied() != Some(color))
+            .map(|(index, &color)| PaletteChange { index, color })
+            .collect();
+        if !changes.is_empty()
+            && let Err(error) = workspace
+                .controller
+                .apply_edits(&[PaletteControllerEdit::ApplyChanges(changes)])
+        {
+            self.error = Some(error.to_string());
+            self.redo_stack.push(next);
+        } else {
+            self.undo_stack.push(current);
         }
     }
 }

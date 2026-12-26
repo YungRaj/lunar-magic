@@ -5252,6 +5252,9 @@ headerless logical PC offsets (shifted by `+$400000` on ExLoROM):
 - **Forest of Illusion ghost event gate (`+0x960`, `+0x964`)**: logical PC `$027D86` (aligned 8-event group byte `(group_base / 8).wrapping_sub($5E)`), `$027D89` (MSB-first 8-bit event mask; writes guarded on `$027D85 == $AD` and `$027D88 == $29`), and `$027D8A` (`$D0` enabled, `$80` disabled; guarded).
 - **Disable Layer 2 event path fade effect & reveal speed (`+0x7E8..+0x804`, `$004B9510` / `$004B9660`)**: detection byte at logical PC `$02675E` (`$9C` disabled / `$20` enabled). Disabling writes low16 of `$026496` at `$0266FA`, `$FF` at `$02673E`, `9C 94 14` (SA-1 IRAM `$7494`) at `$02675E`, `AD 95 14 18 69 <speed> 8D 95 14 60` (SA-1 IRAM `$7495`, valid speeds `[1,2,3,4,5,6,7,8,10,11,13,16,32,64,255]`, default `6`) at `$026ACC`, and `80 04` at `$026AAE`. Re-enabling restores low16 of `$026A62` at `$0266FA`, `$EF` at `$02673E`, `20 <low16 $026496>` at `$02675E`, `C2 30 A0 8C 00 A2 06 00 AD 84 1B` (SA-1 IRAM `$7B84`) at `$026ACC`, and `20 <low16 $026E30>` at `$026AAE`.
 - **Lightning reads colors from shared ROM palette (`+0x918`, `$004B97B0` / `$004B9890`)**: logical PC `$027767` (`$22` JSL to `$20`-byte RATS runtime from template `$005C3A88`, relocating 24-bit source pointer at `+$06` to descriptor `+0xA4 + 0x486` = logical PC `$003526` and IRAM word `$0684` at `+$0A` for SA-1; uninstalling reclaims the `$20`-byte RATS block and restores `8A 18 69 04`).
+- **Merge FG1-2 and SP3-4 VRAM (`+0x854 + $10`, `+0x91C`, `+0x860`, `$00461B60` / `$004B3290`)**: branch byte at logical PC `$07F9F0` (`$D0` enabled, `$F0` disabled; guarded transition) and 16-bit word `$7750` (enabled) / `$0750` (disabled) at overworld animation runtime `+$1A` (when `$0024E3 == $22`) or fallback PC `$0024EB` (guarded transition).
+- **Save after intro message from sprite 19 (`+0x584`, `$00470A20` / `$00470AD0`)**: Sprite 19 helper base PC `$01BCA0` (`"LM"` signature at `+$1C`); for version `>= $0111`, opcode at PC `$01BCAF` (`$DA` enabled, `$6B` disabled; guarded on `$DA`/`$6B`).
+- **Overworld Palette File Import/Export (`$00542C90` / `$00542E00`)**: `.mw3` (256 colors + trailing `$0000` word = 514 bytes, or 512 bytes raw), `.tpl` v2 (`"TPL\x02"` + 256 words = 516 bytes), and `.pal` (256 RGB24 triplets = 768 bytes); importing automatically enables `$1C00` custom overworld palettes so all 256 imported colors persist losslessly.
 
 ## Custom overworld palettes and Special World passed palette
 
@@ -5303,3 +5306,20 @@ Overworld Editor (`MainLayer2Workspace`) with live Special World palette switchi
 Layer 2 6×6/2×2 event-tile editing & canvas placement, full live Layer 1 + Layer 2 event preview
 simulation, full Undo/Redo, crash-recovery generation tracking, and single-transaction atomic
 commit.
+
+## Title Screen & Credits Layer 3, Palette Interpolation, and Boss Sequence Message Display Tables
+
+Ghidra recovery of `LoadTitleScreenLayer3Graphics` (`$004C0940`), `LoadCreditsLayer3Graphics`
+(`$004C15C0`), `InterpolatePaletteEditorRange` (`$00571270`), `SnesColorEditorDialogProc`
+(`$00568DB0`), and `BossSequenceMessageEditorDialogProc` (`$0053EB30`) documents the exact graphics,
+interpolation, and glyph-display behavior used by the interactive native sub-editors:
+
+- **Title Screen & Credits Layer 3 2bpp Graphics (`DAT_005E76FC`)**:
+  - Default slots `0..3` load `GFX28`, `GFX29`, `GFX2A`, `GFX2B` (`0x800` bytes / 128 2bpp tiles each).
+  - For Title Screen (`$004C0940`), Level `$C7` (199) expanded header bit 14 (`fields[0] & 0x4000`) enables `LG1..LG4` overrides at `fields[15 - slot] & 0x0FFF`.
+  - For Credits (`$004C15C0`), `GFX2F` (up to `0x1400` bytes = 320 2bpp tiles) is overlaid at byte offset `0x0C00` (tile `$0C0..$1FF`).
+- **Palette Editor Interpolation & 5-bit SNES Color Editing (`$00571270` / `$00568DB0`)**:
+  - Two-click Alt+Right-Click interpolation normalizes endpoints off column-0 (`idx & 0xF == 0`), steps by `+1` horizontally or `+16` vertically when Shift is held (requiring `(start ^ end) & 0xF == 0`), skips column-0 and non-editable entries, and interpolates in OKLab by default or linear RGB when `Z` (`VK_Z = 0x5A`) is held.
+  - `SnesColorEditorDialogProc` exposes synchronized 5-bit SNES R/G/B (`0..=31`) and 15-bit BGR555 editing alongside standard RGB.
+- **Boss Sequence Display Definition Table (`$005E4E98`, 71 glyphs)**:
+  - Maps `$00..$19` -> `A..Z`, `$1A..$1F` -> `! . - , ? ' '`, `$40..$59` -> `a..z`, `$5A..$5D` -> `# ( ) '`, `$64..$6A` -> `1..7`, `$6B` -> `0`, `$AE..$AF` -> `8..9`.
