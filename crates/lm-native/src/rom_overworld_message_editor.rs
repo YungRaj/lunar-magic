@@ -18,6 +18,7 @@ pub(crate) struct RomOverworldMessageEditor {
     workspace: Option<OverworldMessageWorkspace>,
     form: MessageTileForm,
     count: String,
+    preview: crate::overworld_subeditor_previews::OverworldMessagePreviewState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
 }
@@ -92,7 +93,8 @@ impl RomOverworldMessageEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, ExtendedUiTextKey::OverworldMessageTitle))
-                .default_size([560.0, 390.0])
+                .default_size([560.0, 620.0])
+                .vscroll(true)
                 .show(context, |ui| {
                     command = self.contents(ui, project_revision, catalog)
                 });
@@ -181,6 +183,47 @@ impl RomOverworldMessageEditor {
                 },
             ));
         });
+        let cur_msg = usize::from_str_radix(self.form.message.trim(), 16).unwrap_or(0);
+        let sel_row = usize::from_str_radix(self.form.row.trim(), 16).ok();
+        let sel_col = usize::from_str_radix(self.form.column.trim(), 16).ok();
+        let preview_action = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_overworld_message_interactive_panel(
+                ui,
+                workspace.messages(),
+                cur_msg,
+                sel_row,
+                sel_col,
+                &mut self.preview,
+                stale,
+            )
+        });
+        if let Some(action) = preview_action {
+            match action {
+                crate::overworld_subeditor_previews::OverworldMessagePreviewAction::SelectCell {
+                    message,
+                    row,
+                    column,
+                } => {
+                    self.form.message = format!("{message:03X}");
+                    self.form.row = format!("{row:02X}");
+                    self.form.column = format!("{column:02X}");
+                    self.form.selection_changed();
+                    let _ = self.load_selected();
+                }
+                crate::overworld_subeditor_previews::OverworldMessagePreviewAction::ApplyMessage {
+                    message,
+                    encoded,
+                } => {
+                    if let Some(workspace) = self.workspace.as_mut() {
+                        if let Err(err) = workspace.set_message(message, encoded) {
+                            self.error = Some(err);
+                        } else {
+                            let _ = self.load_selected();
+                        }
+                    }
+                }
+            }
+        }
         command
     }
 
@@ -228,11 +271,15 @@ impl RomOverworldMessageEditor {
     }
 
     fn apply_selected(&mut self) -> Result<(), String> {
-        self.form.apply(
+        let result = self.form.apply(
             self.workspace
                 .as_mut()
                 .ok_or_else(|| "overworld-message workspace is closed".to_owned())?,
-        )
+        );
+        if result.is_ok() {
+            self.preview.invalidate();
+        }
+        result
     }
 
     fn prepare_commit(&self, revision: u64) -> Result<Option<Command>, String> {
@@ -301,6 +348,7 @@ impl RomOverworldMessageEditor {
     fn clear(&mut self) {
         self.workspace = None;
         self.form.clear_selection();
+        self.preview.clear();
         self.pending_close = None;
     }
 

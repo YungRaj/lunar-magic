@@ -256,7 +256,14 @@ impl RomOverworldEditor {
                     0.0,
                     egui::Color32::from_rgb(rgb.red, rgb.green, rgb.blue),
                 );
-                if index == self.selected_palette_color {
+                if self.palette_interp_anchor == Some(index) {
+                    painter.rect_stroke(
+                        cell,
+                        0.0,
+                        egui::Stroke::new(1.5, egui::Color32::LIGHT_BLUE),
+                        egui::StrokeKind::Inside,
+                    );
+                } else if index == self.selected_palette_color {
                     painter.rect_stroke(
                         cell,
                         0.0,
@@ -265,18 +272,70 @@ impl RomOverworldEditor {
                     );
                 }
             }
-            if response.clicked()
-                && let Some(pos) = response.interact_pointer_pos()
-            {
+            let pointer_swatch = response.interact_pointer_pos().and_then(|pos| {
                 let rel = pos - rect.min;
                 let col = (rel.x / (swatch + spacing)).floor() as isize;
                 let row = (rel.y / (swatch + spacing)).floor() as isize;
                 if (0..cols as isize).contains(&col) && (0..rows as isize).contains(&row) {
                     let idx = (row as usize) * cols + (col as usize);
-                    if idx < color_count {
-                        self.selected_palette_color = idx;
-                    }
+                    (idx < color_count).then_some(idx)
+                } else {
+                    None
                 }
+            });
+            if response.clicked()
+                && let Some(idx) = pointer_swatch
+            {
+                self.selected_palette_color = idx;
+            }
+            if !stale
+                && response.secondary_clicked()
+                && let Some(idx) = pointer_swatch
+                && ui.input(|input| input.modifiers.alt)
+            {
+                let modifiers = ui.input(|input| input.modifiers);
+                if let Some(start) = self.palette_interp_anchor.take() {
+                    let linear_rgb = ui.input(|input| input.key_down(egui::Key::Z));
+                    if let Some(changes) =
+                        crate::rom_palette_editor::tools::interpolate_palette_range_with_predicate(
+                            &palette.colors,
+                            |i| custom_enabled || vanilla_overworld_palette_region(i).is_some(),
+                            start,
+                            idx,
+                            modifiers.shift,
+                            linear_rgb,
+                        )
+                        && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    {
+                        push_main_undo(workspace);
+                        let mut updated = palette.clone();
+                        for change in changes {
+                            if let Some(slot_color) = updated.colors.get_mut(change.index) {
+                                *slot_color = change.color;
+                            }
+                        }
+                        set_active_main_palette(workspace, map, special_world, updated);
+                        self.rendered_key = None;
+                        self.raw_rendered_key = None;
+                        self.map16_rendered_key = None;
+                        self.direct_tile_rendered_map = None;
+                    }
+                } else {
+                    self.palette_interp_anchor = Some(idx);
+                }
+            }
+            if let Some(anchor) = self.palette_interp_anchor {
+                ui.horizontal(|ui| {
+                    ui.colored_label(
+                        egui::Color32::LIGHT_BLUE,
+                        format!("Gradient start: #{anchor:02X} · Alt+RMB end (Z=RGB, Shift=col)"),
+                    );
+                    if ui.small_button("Cancel").clicked() {
+                        self.palette_interp_anchor = None;
+                    }
+                });
+            } else {
+                ui.small("Tip: Alt+Right-Click two swatches to interpolate gradient (OKLab; Z=RGB, Shift=col)");
             }
             let selected = self.selected_palette_color;
             let current = palette.colors[selected];
@@ -300,10 +359,17 @@ impl RomOverworldEditor {
                     "#{selected:02X} · 5-bit ({r5:02},{g5:02},{b5:02}) · {desc}"
                 ));
             });
-            let next_bgr = Bgr555::from_rgb8(Rgb8 {
-                red: srgb[0],
-                green: srgb[1],
-                blue: srgb[2],
+            let snes_edited = crate::rom_palette_editor::tools::show_snes_5bit_color_controls(
+                ui,
+                !stale && editable,
+                current,
+            );
+            let next_bgr = snes_edited.unwrap_or_else(|| {
+                Bgr555::from_rgb8(Rgb8 {
+                    red: srgb[0],
+                    green: srgb[1],
+                    blue: srgb[2],
+                })
             });
             if next_bgr != current
                 && !stale

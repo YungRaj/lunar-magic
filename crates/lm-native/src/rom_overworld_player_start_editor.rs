@@ -191,7 +191,8 @@ impl RomOverworldPlayerStartEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(ext(catalog, ExtendedUiTextKey::PlayerStartEditorTitle))
-                .default_size([500.0, 340.0])
+                .default_size([500.0, 500.0])
+                .vscroll(true)
                 .show(context, |ui| {
                     command = self.contents(ui, project_revision, catalog)
                 });
@@ -309,6 +310,23 @@ impl RomOverworldPlayerStartEditor {
                 },
             ));
         });
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_player_start_minimap(
+                ui,
+                &workspace.current,
+                self.player,
+                self.form.submap,
+                stale,
+            )
+        });
+        if let Some((x, y)) = picked {
+            self.form.x = format!("{x:04X}");
+            self.form.y = format!("{y:04X}");
+            self.loaded_player = Some(self.player);
+            if let Err(error) = self.apply_selected() {
+                self.error = Some(error);
+            }
+        }
         command
     }
 

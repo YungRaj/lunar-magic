@@ -37,6 +37,7 @@ enum PasteTarget {
 enum NativePaste {
     Color(Bgr555),
     Row([Bgr555; 16]),
+    Changes(Vec<lm_graphics::PaletteChange>),
 }
 
 #[derive(Default)]
@@ -52,6 +53,9 @@ pub(crate) struct RomSharedPaletteEditor {
     transfer_loader: crate::document_loader::DocumentLoader,
     transfer_persistence: crate::persistence_worker::PersistenceWorker,
     paste_target: Option<PasteTarget>,
+    interp_anchor: Option<usize>,
+    undo_stack: Vec<lm_graphics::SmwPaletteFile>,
+    redo_stack: Vec<lm_graphics::SmwPaletteFile>,
 }
 
 impl RomSharedPaletteEditor {
@@ -127,6 +131,9 @@ impl RomSharedPaletteEditor {
                 self.page = 0;
                 self.loaded = Some(0);
                 self.paste_target = None;
+                self.interp_anchor = None;
+                self.undo_stack.clear();
+                self.redo_stack.clear();
                 self.error = None;
             }
             Err(error) => self.error = Some(error),
@@ -237,6 +244,41 @@ impl RomSharedPaletteEditor {
         }
         self.complete_file_controls(ui, stale, project_revision, catalog);
         let palette_locked = stale || self.transfer_loader.is_running();
+        let (shortcut_undo, shortcut_redo) = if !palette_locked && !ui.ctx().wants_keyboard_input()
+        {
+            ui.input_mut(|input| {
+                (
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z),
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::Y),
+                )
+            })
+        } else {
+            (false, false)
+        };
+        if shortcut_undo {
+            self.undo_shared_palette();
+        } else if shortcut_redo {
+            self.redo_shared_palette();
+        }
+        if let Some(action) = crate::rom_palette_editor::tools::show_palette_history_and_interp_bar(
+            ui,
+            palette_locked,
+            !self.undo_stack.is_empty(),
+            !self.redo_stack.is_empty(),
+            self.interp_anchor.map(|idx| idx & 0xff),
+        ) {
+            match action {
+                crate::rom_palette_editor::tools::PaletteToolAction::Undo => {
+                    self.undo_shared_palette();
+                }
+                crate::rom_palette_editor::tools::PaletteToolAction::Redo => {
+                    self.redo_shared_palette();
+                }
+                crate::rom_palette_editor::tools::PaletteToolAction::ClearInterpolationAnchor => {
+                    self.interp_anchor = None;
+                }
+            }
+        }
         ui.add_enabled_ui(!palette_locked, |ui| {
             if let Some(result) =
                 self.show_palette_grid(ui, &colors, pages, palette_locked, catalog)
@@ -244,6 +286,7 @@ impl RomSharedPaletteEditor {
                 let result = result.and_then(|paste| match paste {
                     NativePaste::Color(color) => self.paste_color(color),
                     NativePaste::Row(colors) => self.paste_row(colors),
+                    NativePaste::Changes(changes) => self.apply_palette_changes(&changes),
                 });
                 if let Err(error) = result {
                     self.error = Some(error);
@@ -326,7 +369,9 @@ impl RomSharedPaletteEditor {
                         egui::Button::new(format!("{:X}", index & 0x0f))
                             .min_size(egui::vec2(28.0, 20.0))
                             .fill(egui::Color32::from_rgb(rgb.red, rgb.green, rgb.blue))
-                            .stroke(if index == self.selected {
+                            .stroke(if self.interp_anchor == Some(index) {
+                                egui::Stroke::new(2.0_f32, egui::Color32::LIGHT_BLUE)
+                            } else if index == self.selected {
                                 egui::Stroke::new(2.0_f32, egui::Color32::YELLOW)
                             } else {
                                 egui::Stroke::NONE
@@ -352,32 +397,54 @@ impl RomSharedPaletteEditor {
                             }
                         }
                     }
-                    if !stale
-                        && response.secondary_clicked()
-                        && ui.input(|input| input.modifiers.ctrl)
-                    {
-                        self.selected = index;
-                        if let Err(error) = self.load_selected() {
-                            self.error = Some(error);
-                        } else {
-                            let row = ui.input(|input| input.modifiers.alt);
-                            let result = if row {
-                                native_clipboard::request_palette_row_paste(ui.ctx())
-                                    .map(|value| value.map(NativePaste::Row))
+                    if !stale && response.secondary_clicked() {
+                        let modifiers = ui.input(|input| input.modifiers);
+                        if modifiers.ctrl {
+                            self.selected = index;
+                            if let Err(error) = self.load_selected() {
+                                self.error = Some(error);
                             } else {
-                                native_clipboard::request_palette_color_paste(ui.ctx())
-                                    .map(|value| value.map(NativePaste::Color))
-                            };
-                            match result {
-                                Ok(Some(paste)) => native_paste = Some(Ok(paste)),
-                                Ok(None) => {
-                                    self.paste_target = Some(if row {
-                                        PasteTarget::Row
-                                    } else {
-                                        PasteTarget::Color
-                                    });
+                                let row = modifiers.alt;
+                                let result = if row {
+                                    native_clipboard::request_palette_row_paste(ui.ctx())
+                                        .map(|value| value.map(NativePaste::Row))
+                                } else {
+                                    native_clipboard::request_palette_color_paste(ui.ctx())
+                                        .map(|value| value.map(NativePaste::Color))
+                                };
+                                match result {
+                                    Ok(Some(paste)) => native_paste = Some(Ok(paste)),
+                                    Ok(None) => {
+                                        self.paste_target = Some(if row {
+                                            PasteTarget::Row
+                                        } else {
+                                            PasteTarget::Color
+                                        });
+                                    }
+                                    Err(error) => native_paste = Some(Err(error)),
                                 }
-                                Err(error) => native_paste = Some(Err(error)),
+                            }
+                        } else if modifiers.alt {
+                            if let Some(anchor) = self.interp_anchor.take() {
+                                if anchor / COLORS_PER_PAGE == self.page {
+                                    let linear_rgb = ui.input(|input| input.key_down(egui::Key::Z));
+                                    let page_slice = &colors[start..end];
+                                    if let Some(mut changes) = crate::rom_palette_editor::tools::interpolate_palette_range_with_predicate(
+                                        page_slice,
+                                        |_| true,
+                                        anchor - start,
+                                        index - start,
+                                        modifiers.shift,
+                                        linear_rgb,
+                                    ) {
+                                        for change in &mut changes {
+                                            change.index += start;
+                                        }
+                                        native_paste = Some(Ok(NativePaste::Changes(changes)));
+                                    }
+                                }
+                            } else {
+                                self.interp_anchor = Some(index);
                             }
                         }
                     }
@@ -435,6 +502,15 @@ impl RomSharedPaletteEditor {
                     ui.end_row();
                 }
             });
+        if let Some(next_color) = crate::rom_palette_editor::tools::show_snes_5bit_color_controls(
+            ui,
+            !stale,
+            Bgr555(self.form.word),
+        ) {
+            if let Err(error) = self.paste_color(next_color) {
+                self.error = Some(error);
+            }
+        }
         let preview = self.form.rgb_color().to_rgb8();
         ui.horizontal(|ui| {
             ui.colored_label(
@@ -574,9 +650,64 @@ impl RomSharedPaletteEditor {
         Ok(())
     }
 
+    fn push_undo_snapshot(&mut self) {
+        if let Some(workspace) = self.workspace.as_ref() {
+            self.undo_stack.push(workspace.current.clone());
+            if self.undo_stack.len() > 64 {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+    }
+
+    fn undo_shared_palette(&mut self) {
+        let Some(previous) = self.undo_stack.pop() else {
+            return;
+        };
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        self.redo_stack.push(workspace.current.clone());
+        workspace.current = previous;
+        self.auxiliary = format_bytes(workspace.current.auxiliary_bytes());
+        let _ = self.load_selected();
+    }
+
+    fn redo_shared_palette(&mut self) {
+        let Some(next) = self.redo_stack.pop() else {
+            return;
+        };
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        self.undo_stack.push(workspace.current.clone());
+        workspace.current = next;
+        self.auxiliary = format_bytes(workspace.current.auxiliary_bytes());
+        let _ = self.load_selected();
+    }
+
+    fn apply_palette_changes(
+        &mut self,
+        changes: &[lm_graphics::PaletteChange],
+    ) -> Result<(), String> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.push_undo_snapshot();
+        let workspace = self
+            .workspace
+            .as_mut()
+            .ok_or_else(|| "shared-palette workspace is closed".to_owned())?;
+        for change in changes {
+            workspace.replace_color(change.index, change.color)?;
+        }
+        self.load_selected()
+    }
+
     fn apply_rgb(&mut self) -> Result<(), String> {
         self.require_loaded_selection()?;
         let color = self.form.rgb_color();
+        self.push_undo_snapshot();
         self.workspace
             .as_mut()
             .ok_or_else(|| "shared-palette workspace is closed".to_owned())?
@@ -589,6 +720,7 @@ impl RomSharedPaletteEditor {
         self.require_loaded_selection()?;
         self.form.use_word()?;
         let color = Bgr555(self.form.word);
+        self.push_undo_snapshot();
         self.workspace
             .as_mut()
             .ok_or_else(|| "shared-palette workspace is closed".to_owned())?
@@ -624,6 +756,7 @@ impl RomSharedPaletteEditor {
     }
 
     fn paste_color(&mut self, color: Bgr555) -> Result<(), String> {
+        self.push_undo_snapshot();
         self.workspace
             .as_mut()
             .ok_or_else(|| "shared-palette workspace is closed".to_owned())?
@@ -633,6 +766,7 @@ impl RomSharedPaletteEditor {
 
     fn paste_row(&mut self, colors: [Bgr555; 16]) -> Result<(), String> {
         let start = self.selected / 16 * 16;
+        self.push_undo_snapshot();
         self.workspace
             .as_mut()
             .ok_or_else(|| "shared-palette workspace is closed".to_owned())?
@@ -720,6 +854,9 @@ impl RomSharedPaletteEditor {
         self.workspace = None;
         self.loaded = None;
         self.paste_target = None;
+        self.interp_anchor = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
         self.pending_close = None;
     }
 

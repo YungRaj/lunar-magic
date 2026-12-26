@@ -86,6 +86,7 @@ mod overworld_editor_forms;
 mod overworld_editor_palette;
 mod overworld_editor_records;
 mod overworld_editor_render;
+mod overworld_subeditor_previews;
 mod palette_editor;
 mod path_editor;
 mod path_editor_forms;

@@ -723,6 +723,7 @@ pub(crate) struct RomOverworldEditor {
     l2_event_dragging_placement: Option<(usize, bool, bool)>,
     layer3_border_cell_x: usize,
     layer3_border_cell_y: usize,
+    palette_interp_anchor: Option<usize>,
     pending_subeditor: Option<OverworldSubeditor>,
     image_import: image_import::ImageImportForm,
     image_loader: DocumentLoader,

@@ -22,6 +22,7 @@ pub(crate) struct RomOverworldEventNumberEditor {
     event: String,
     mapped: String,
     loaded_event: Option<u8>,
+    browser: crate::overworld_subeditor_previews::EventNumberBrowserState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
 }
@@ -139,7 +140,8 @@ impl RomOverworldEventNumberEditor {
                 catalog,
                 ExtendedUiTextKey::EventNumberEditorTitle,
             ))
-            .default_size([500.0, 300.0])
+            .default_size([500.0, 480.0])
+            .vscroll(true)
             .show(context, |ui| {
                 command = self.contents(ui, project_revision, catalog)
             });
@@ -248,6 +250,35 @@ impl RomOverworldEventNumberEditor {
                 },
             ));
         });
+        let current_ev = self.selected_event().ok();
+        let browser_action = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_event_number_browser(
+                ui,
+                &workspace.current,
+                current_ev,
+                &mut self.browser,
+                stale,
+            )
+        });
+        if let Some(action) = browser_action {
+            match action {
+                crate::overworld_subeditor_previews::EventNumberBrowserAction::Select(ev) => {
+                    self.event = format!("{ev:02X}");
+                    self.loaded_event = None;
+                    let _ = self.load_selected();
+                }
+                crate::overworld_subeditor_previews::EventNumberBrowserAction::ResetToIdentity(
+                    ev,
+                ) => {
+                    if let Some(workspace) = self.workspace.as_mut() {
+                        workspace.current.set(ev, ev);
+                        self.event = format!("{ev:02X}");
+                        self.mapped = format!("{ev:02X}");
+                        self.loaded_event = Some(ev);
+                    }
+                }
+            }
+        }
         command
     }
 

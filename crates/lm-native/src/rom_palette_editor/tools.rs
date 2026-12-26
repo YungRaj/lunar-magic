@@ -6,9 +6,27 @@ use lm_graphics::{Bgr555, PaletteChange, PaletteEntryOwner, PaletteOwnership, Rg
 /// - `vertical`: step `+16` down a single column (`(start ^ end) & 0xF == 0`); otherwise step `+1`.
 /// - Skips column-0 entries (`idx & 0xF == 0`) and non-editable entries.
 /// - Interpolates in OKLab space by default, or linear RGB when `linear_rgb` (`Z` held) is true.
-pub(super) fn interpolate_palette_range(
+pub(crate) fn interpolate_palette_range(
     colors: &[Bgr555],
     ownership: &PaletteOwnership,
+    raw_start: usize,
+    raw_end: usize,
+    vertical: bool,
+    linear_rgb: bool,
+) -> Option<Vec<PaletteChange>> {
+    interpolate_palette_range_with_predicate(
+        colors,
+        |index| ownership.owner(index) == Some(PaletteEntryOwner::Editable),
+        raw_start,
+        raw_end,
+        vertical,
+        linear_rgb,
+    )
+}
+
+pub(crate) fn interpolate_palette_range_with_predicate(
+    colors: &[Bgr555],
+    is_editable: impl Fn(usize) -> bool,
     raw_start: usize,
     raw_end: usize,
     vertical: bool,
@@ -36,7 +54,7 @@ pub(super) fn interpolate_palette_range(
     let mut targets = Vec::new();
     let mut cursor = start + step;
     while cursor < end {
-        if (cursor & 0x0f) != 0 && ownership.owner(cursor) == Some(PaletteEntryOwner::Editable) {
+        if (cursor & 0x0f) != 0 && is_editable(cursor) {
             targets.push(cursor);
         }
         cursor += step;
@@ -133,7 +151,7 @@ fn oklab_to_rgb8(lab: [f64; 3]) -> Rgb8 {
 
 /// Renders synchronized 5-bit SNES R/G/B (`0..=31`) + 15-bit BGR555 controls matching
 /// `SnesColorEditorDialogProc` ($00568DB0).
-pub(super) fn show_snes_5bit_color_controls(
+pub(crate) fn show_snes_5bit_color_controls(
     ui: &mut egui::Ui,
     enabled: bool,
     color: Bgr555,
@@ -174,14 +192,14 @@ pub(super) fn show_snes_5bit_color_controls(
     None
 }
 
-pub(super) enum PaletteToolAction {
+pub(crate) enum PaletteToolAction {
     Undo,
     Redo,
     ClearInterpolationAnchor,
 }
 
 /// Renders Undo/Redo and Alt+Right-Click gradient interpolation status bar.
-pub(super) fn show_palette_history_and_interp_bar(
+pub(crate) fn show_palette_history_and_interp_bar(
     ui: &mut egui::Ui,
     stale: bool,
     can_undo: bool,

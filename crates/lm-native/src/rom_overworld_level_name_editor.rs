@@ -23,6 +23,7 @@ pub(crate) struct RomOverworldLevelNameEditor {
     tile: String,
     value: String,
     loaded: Option<(usize, usize)>,
+    preview: crate::overworld_subeditor_previews::LevelNamePreviewState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
 }
@@ -154,7 +155,8 @@ impl RomOverworldLevelNameEditor {
                 catalog,
                 ExtendedUiTextKey::LevelNameEditorTitle,
             ))
-            .default_size([520.0, 320.0])
+            .default_size([520.0, 520.0])
+            .vscroll(true)
             .show(context, |ui| {
                 command = self.contents(ui, project_revision, catalog)
             });
@@ -268,6 +270,42 @@ impl RomOverworldLevelNameEditor {
                 },
             ));
         });
+        let (cur_slot, cur_tile) = self.selection().unwrap_or((0, 0));
+        let preview_action = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_level_name_interactive_panel(
+                ui,
+                &workspace.current,
+                cur_slot,
+                cur_tile,
+                &mut self.preview,
+                stale,
+            )
+        });
+        if let Some(action) = preview_action {
+            match action {
+                crate::overworld_subeditor_previews::LevelNamePreviewAction::Select {
+                    slot,
+                    tile,
+                } => {
+                    if let Some(level_num) = NativeOverworldLevelNameTable::level_for_slot(slot) {
+                        self.level = format!("{level_num:03X}");
+                        self.tile = format!("{tile:02X}");
+                        self.loaded = None;
+                        let _ = self.load_selected();
+                    }
+                }
+                crate::overworld_subeditor_previews::LevelNamePreviewAction::ApplyText {
+                    slot,
+                    tiles,
+                } => {
+                    if let Some(workspace) = self.workspace.as_mut() {
+                        extend_names_through(&mut workspace.current, slot);
+                        workspace.current.names[slot].tiles = tiles;
+                        let _ = self.load_selected();
+                    }
+                }
+            }
+        }
         command
     }
 
@@ -321,6 +359,7 @@ impl RomOverworldLevelNameEditor {
             .current
             .encode()
             .map_err(|error| error.to_string())?;
+        self.preview.invalidate();
         Ok(())
     }
 
@@ -414,6 +453,7 @@ impl RomOverworldLevelNameEditor {
     fn clear(&mut self) {
         self.workspace = None;
         self.loaded = None;
+        self.preview.clear();
         self.pending_close = None;
     }
 

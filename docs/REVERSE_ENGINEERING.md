@@ -5321,5 +5321,6 @@ interpolation, and glyph-display behavior used by the interactive native sub-edi
 - **Palette Editor Interpolation & 5-bit SNES Color Editing (`$00571270` / `$00568DB0`)**:
   - Two-click Alt+Right-Click interpolation normalizes endpoints off column-0 (`idx & 0xF == 0`), steps by `+1` horizontally or `+16` vertically when Shift is held (requiring `(start ^ end) & 0xF == 0`), skips column-0 and non-editable entries, and interpolates in OKLab by default or linear RGB when `Z` (`VK_Z = 0x5A`) is held.
   - `SnesColorEditorDialogProc` exposes synchronized 5-bit SNES R/G/B (`0..=31`) and 15-bit BGR555 editing alongside standard RGB.
-- **Boss Sequence Display Definition Table (`$005E4E98`, 71 glyphs)**:
-  - Maps `$00..$19` -> `A..Z`, `$1A..$1F` -> `! . - , ? ' '`, `$40..$59` -> `a..z`, `$5A..$5D` -> `# ( ) '`, `$64..$6A` -> `1..7`, `$6B` -> `0`, `$AE..$AF` -> `8..9`.
+- **Boss Sequence & Overworld Message/Level-Name Display Definition Tables (`$005E4E98` / `$005E4D08`)**:
+  - `$005E4E98` (360 bytes, 71 glyphs, shared by `BossSequenceMessageEditorDialogProc` `$0053EB30` and `OverworldMessageEditorDialogProc` `$0053D830`): maps `$00..$19` -> `A..Z`, `$1A..$1F` -> `! . - , ? ' '`, `$40..$59` -> `a..z`, `$5A..$5D` -> `# ( ) '`, `$64..$6A` -> `1..7`, `$6B` -> `0`, `$AE..$AF` -> `8..9`.
+  - `$005E4D08` (399 bytes, used by `OverworldLevelNameEditorDialogProc` `$0053C4D0`): extends `$005E4E98` with the two multi-byte SMW level-name ligatures `32 33 34 35 36 37 = " ILLUSI"` and `38 39 3A 3B 3C = "YELLOW"`.

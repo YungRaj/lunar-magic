@@ -38,6 +38,23 @@ impl OverworldMessageWorkspace {
         }
     }
 
+    pub(super) fn messages(&self) -> &[OverworldMessage] {
+        &self.current
+    }
+
+    pub(super) fn set_message(
+        &mut self,
+        index: usize,
+        message: OverworldMessage,
+    ) -> Result<(), String> {
+        let target = self
+            .current
+            .get_mut(index)
+            .ok_or_else(|| "message index is out of range".to_owned())?;
+        *target = message;
+        self.validate()
+    }
+
     pub(super) fn len(&self) -> usize {
         self.current.len()
     }
