@@ -83,7 +83,12 @@ impl RomOverworldEditor {
                     );
                     self.main_layer2_workspace = Some(workspace);
                     self.exgfx_form_submap = None;
+                    self.layer3_form_submap = None;
                     self.event_reveal_loaded = None;
+                    self.special_event_loaded = None;
+                    self.level_meta_loaded = None;
+                    self.main_exanim_slot_loaded = None;
+                    self.ghost_events_loaded = false;
                     self.search_start = start;
                     self.search_end = end;
                     self.layer = 1;
@@ -94,10 +99,16 @@ impl RomOverworldEditor {
                     self.tile_selection = None;
                     self.tile_clipboard = None;
                     self.dragging_player_start = None;
+                    self.native_sprite_selection.clear();
+                    self.native_sprite_drag = None;
+                    self.native_sprite_marquee = None;
+                    self.native_sprite_property_dialog = None;
                     self.animation_preview_paused = true;
                     self.map16_page = 0;
                     self.main_path = Default::default();
                     self.load_main_path_link();
+                    self.main_warp = Default::default();
+                    self.load_main_warp_link();
                     self.invalidate();
                 }
                 Err(native_error) => {
@@ -381,15 +392,32 @@ impl RomOverworldEditor {
                     self.search_end = default_end;
                 }
                 let max_path = workspace.paths.links.len().saturating_sub(1);
+                let saved_warp_index = self.main_warp.index;
+                let max_warp = workspace
+                    .warps
+                    .as_ref()
+                    .map_or(0, |w| w.links.len().saturating_sub(1));
                 self.main_layer2_workspace = Some(workspace);
                 self.exgfx_form_submap = None;
+                self.layer3_form_submap = None;
                 self.event_reveal_loaded = None;
+                self.special_event_loaded = None;
+                self.level_meta_loaded = None;
+                self.main_exanim_slot_loaded = None;
+                self.ghost_events_loaded = false;
                 self.main_path.index = saved_path_index.min(max_path);
                 self.main_path.loaded = None;
                 self.load_main_path_link();
+                self.main_warp.index = saved_warp_index.min(max_warp);
+                self.main_warp.loaded = None;
+                self.load_main_warp_link();
                 self.paint_anchor = None;
                 self.brush_undo_captured = false;
                 self.hover_cell = None;
+                self.native_sprite_selection.clear();
+                self.native_sprite_drag = None;
+                self.native_sprite_marquee = None;
+                self.native_sprite_property_dialog = None;
                 self.auto_confirm_editor_transition_save = false;
                 self.editor_transition_after_save = pending_transition;
                 self.invalidate();
@@ -444,7 +472,9 @@ pub(super) fn player_start_layout_for_mapper(
     layout
 }
 
-fn warp_patch_locator_for_mapper(mapper: lm_rom::Mapper) -> lm_project::OverworldWarpPatchLocator {
+pub(super) fn warp_patch_locator_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::OverworldWarpPatchLocator {
     let mut locator = lm_profile::smw_us_v1_overworld_warp_patch_locator();
     locator.mapper = mapper;
     locator.entry_hook_offset = mapper_rom_offset(mapper, locator.entry_hook_offset);
@@ -461,7 +491,7 @@ fn warp_patch_locator_for_mapper(mapper: lm_rom::Mapper) -> lm_project::Overworl
     locator
 }
 
-fn event_number_map_locator_for_mapper(
+pub(super) fn event_number_map_locator_for_mapper(
     mapper: lm_rom::Mapper,
 ) -> lm_project::OverworldEventNumberMapLocator {
     let mut locator = lm_profile::smw_us_v1_overworld_event_number_map_locator();
@@ -469,6 +499,53 @@ fn event_number_map_locator_for_mapper(
     locator.legacy_probe_offset = mapper_rom_offset(mapper, locator.legacy_probe_offset);
     locator.legacy_pairs_offset = mapper_rom_offset(mapper, locator.legacy_pairs_offset);
     locator.hook_offset = mapper_rom_offset(mapper, locator.hook_offset);
+    locator.runtime_offset = mapper_rom_offset(mapper, locator.runtime_offset);
+    locator.fixed_map_offset = mapper_rom_offset(mapper, locator.fixed_map_offset);
+    locator.extended_map_offset = mapper_rom_offset(mapper, locator.extended_map_offset);
+    locator
+}
+
+pub(super) fn level_name_locator_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::OverworldLevelNameLocator {
+    let mut locator = lm_profile::smw_us_v1_overworld_level_name_locator();
+    locator.mapper = mapper;
+    locator.primary_hook_offset = mapper_rom_offset(mapper, locator.primary_hook_offset);
+    locator.secondary_hook_offset = mapper_rom_offset(mapper, locator.secondary_hook_offset);
+    locator.fixed_runtime_offset = mapper_rom_offset(mapper, locator.fixed_runtime_offset);
+    locator.vanilla_codes_offset = mapper_rom_offset(mapper, locator.vanilla_codes_offset);
+    locator.vanilla_offsets_offset = mapper_rom_offset(mapper, locator.vanilla_offsets_offset);
+    locator.vanilla_text_offset = mapper_rom_offset(mapper, locator.vanilla_text_offset);
+    locator
+}
+
+pub(super) fn smw_exanimation_double_size_modes() -> [bool; 256] {
+    let mut modes = [false; 256];
+    modes[1..=3].fill(true);
+    modes
+}
+
+pub(super) fn special_event_reveal_locator_for_mapper(
+    mapper: lm_rom::Mapper,
+) -> lm_project::SpecialEventRevealPatchLocator {
+    let mut locator = lm_profile::smw_us_v1_special_event_reveal_locator();
+    locator.mapper = mapper;
+    locator.source_operand = mapper_rom_offset(mapper, locator.source_operand);
+    locator.destination_operand = mapper_rom_offset(mapper, locator.destination_operand);
+    locator.direction_operand = mapper_rom_offset(mapper, locator.direction_operand);
+    locator.fixed_source = mapper_rom_offset(mapper, locator.fixed_source);
+    locator.fixed_destination = mapper_rom_offset(mapper, locator.fixed_destination);
+    locator.fixed_directions = mapper_rom_offset(mapper, locator.fixed_directions);
+    locator.full_hook = mapper_rom_offset(mapper, locator.full_hook);
+    locator.secondary_hook = mapper_rom_offset(mapper, locator.secondary_hook);
+    locator.opcode_patch = mapper_rom_offset(mapper, locator.opcode_patch);
+    locator.nop_patch = mapper_rom_offset(mapper, locator.nop_patch);
+    locator.inline_patch = mapper_rom_offset(mapper, locator.inline_patch);
+    locator.pointer_hooks = [
+        mapper_rom_offset(mapper, locator.pointer_hooks[0]),
+        mapper_rom_offset(mapper, locator.pointer_hooks[1]),
+    ];
+    locator.helper_offset = mapper_rom_offset(mapper, locator.helper_offset);
     locator
 }
 
@@ -510,10 +587,45 @@ fn decode_main_layer2_workspace(
         .load_overworld_event_number_map_detected(event_number_map_locator_for_mapper(mapper))
         .ok()
         .map(|loaded| loaded.map);
+    let level_names = project
+        .load_overworld_level_names_detected(
+            level_name_locator_for_mapper(mapper),
+            lm_profile::smw_us_v1_overworld_level_name_runtime(),
+        )
+        .ok()
+        .map(|loaded| loaded.table);
+    let event_tilemaps = lm_profile::load_smw_us_v1_event_tilemaps_for_mapper(&project, mapper)
+        .ok()
+        .map(|loaded| loaded.buffers);
+    let special_events = project
+        .load_special_event_reveals_detected(special_event_reveal_locator_for_mapper(mapper))
+        .ok()
+        .map(|loaded| loaded.table);
+    let messages = if mapper == lm_rom::Mapper::LoRom {
+        lm_profile::load_smw_us_v1_overworld_messages(&project)
+            .ok()
+            .map(|loaded| loaded.messages)
+    } else {
+        None
+    };
     let event_reveals = project
         .load_overworld_event_reveals_detected(event_reveal_locator_for_mapper(mapper))
         .ok()
         .map(|loaded| loaded.table);
+    let native_sprite_layout = lm_profile::smw_us_v1_native_custom_overworld_sprite_layout(
+        &image,
+        snapshot.identity.game,
+        mapper,
+    )
+    .ok();
+    let native_sprites = native_sprite_layout.as_ref().and_then(|layout| {
+        lm_app::NativeCustomOverworldSpriteController::decode(
+            &snapshot,
+            layout.stream,
+            layout.record_sizes,
+        )
+        .ok()
+    });
     let mut map16_snapshot = snapshot.clone();
     map16_snapshot.mode = lm_app::EditorMode::Map16;
     let map16_set = match lm_app::SmwMap16Controller::decode(&map16_snapshot) {
@@ -560,6 +672,69 @@ fn decode_main_layer2_workspace(
         &overworld_settings,
         0,
     );
+    let loaded_animation_options = project
+        .load_installed_overworld_animation_options(
+            lm_profile::smw_us_v1_overworld_animation_options_layout_for_mapper(mapper),
+        )
+        .unwrap_or(lm_project::LoadedOverworldAnimationOptions {
+            feature_bytes: [0; 7],
+            lightning_disable_mask: 0xf7,
+            runtime_installed: false,
+        });
+    let animation_options = crate::overworld_editor_render::decode_overworld_animation_options(
+        loaded_animation_options.feature_bytes,
+        loaded_animation_options.lightning_disable_mask,
+    );
+    let double_size_modes = smw_exanimation_double_size_modes();
+    let mapper_runtime = lm_profile::smw_us_v1_expanded_exanimation_uses_mapper_runtime(
+        image.logical_bytes(),
+        mapper,
+    )
+    .unwrap_or(false);
+    let detected_ow_anim = lm_profile::detect_smw_us_v1_overworld_animation_runtime_for_mapper(
+        image.logical_bytes(),
+        mapper,
+        mapper_runtime,
+    )
+    .ok()
+    .flatten();
+    let overworld_animation_auxiliary = detected_ow_anim.as_ref().map(|rt| rt.auxiliary.clone());
+    let submap_exanimation_blocks: [Option<lm_rats::RatsBlock>; 7] =
+        detected_ow_anim.as_ref().map_or_else(
+            || std::array::from_fn(|_| None),
+            |rt| rt.submap_animations.clone(),
+        );
+    let submap_exanimations: [Option<lm_graphics::CompactExAnimation>; 7] =
+        std::array::from_fn(|submap| {
+            let block = submap_exanimation_blocks[submap].as_ref()?;
+            let payload = image.logical_bytes().get(block.payload.clone())?;
+            lm_graphics::CompactExAnimation::decode(payload, 32, &double_size_modes)
+                .ok()
+                .map(|(anim, _)| anim)
+        });
+    let overworld_music =
+        lm_profile::load_smw_us_v1_overworld_music_for_mapper(&image, mapper).ok();
+    let gameplay_options =
+        lm_profile::load_smw_us_v1_overworld_gameplay_options_for_mapper(&image, mapper).ok();
+    let custom_palettes =
+        lm_profile::load_smw_us_v1_custom_overworld_palettes_for_mapper(&image, mapper)
+            .ok()
+            .and_then(|(table, _)| table);
+    let loaded_silent_events =
+        lm_profile::load_smw_us_v1_overworld_silent_events_for_mapper(&image, mapper).ok();
+    let silent_events_grouped = loaded_silent_events.as_ref().is_some_and(|(_, storage)| {
+        matches!(
+            storage,
+            lm_profile::SmwUsV1OverworldSilentEventStorage::Grouped { .. }
+        )
+    });
+    let silent_events = loaded_silent_events.map(|(table, _)| table);
+    let layer2_event_tiles =
+        lm_profile::load_smw_us_v1_overworld_layer2_event_tiles_for_mapper(&image, mapper).ok();
+    let layer2_event_groups =
+        lm_profile::load_smw_us_v1_overworld_layer2_event_groups_for_mapper(&image, mapper).ok();
+    let event_reveal_rules =
+        lm_profile::load_smw_us_v1_overworld_event_reveal_rules_for_mapper(&image, mapper).ok();
     Ok(MainLayer2Workspace {
         image,
         controller,
@@ -569,14 +744,47 @@ fn decode_main_layer2_workspace(
         baseline_player_starts: player_starts.clone(),
         player_starts,
         player_starts_revision: 0,
+        baseline_warps: warps.clone(),
         warps,
+        warps_revision: 0,
+        baseline_event_numbers: event_numbers.clone(),
         event_numbers,
+        event_numbers_revision: 0,
+        baseline_level_names: level_names.clone(),
+        level_names,
+        level_names_revision: 0,
+        baseline_event_tilemaps: event_tilemaps.clone(),
+        event_tilemaps,
+        event_tilemaps_revision: 0,
+        baseline_special_events: special_events.clone(),
+        special_events,
+        special_events_revision: 0,
+        baseline_messages: messages.clone(),
+        messages,
+        messages_revision: 0,
         baseline_event_reveals: event_reveals.clone(),
         event_reveals,
         event_reveals_revision: 0,
+        native_sprite_layout,
+        native_sprites,
+        native_sprites_revision: 0,
         palette,
         palette_overrides: std::array::from_fn(|_| None),
+        baseline_custom_palettes: custom_palettes.clone(),
+        custom_palettes,
         palette_revision: 0,
+        baseline_silent_events: silent_events.clone(),
+        silent_events,
+        silent_events_grouped,
+        silent_events_upgrade_grouped: false,
+        silent_events_revision: 0,
+        baseline_layer2_event_tiles: layer2_event_tiles.clone(),
+        layer2_event_tiles,
+        layer2_event_tiles_revision: 0,
+        baseline_layer2_event_groups: layer2_event_groups.clone(),
+        layer2_event_groups,
+        layer2_event_groups_revision: 0,
+        event_reveal_rules,
         baseline_layer1: layer1.clone(),
         layer1,
         layer1_revision: 0,
@@ -594,6 +802,18 @@ fn decode_main_layer2_workspace(
         exgfx_overrides: std::collections::BTreeMap::new(),
         active_vram_submap: 0,
         gfx_revision: 0,
+        baseline_animation_options: animation_options,
+        animation_options_revision: 0,
+        baseline_submap_exanimations: submap_exanimations.clone(),
+        submap_exanimation_blocks,
+        overworld_animation_auxiliary,
+        submap_exanimations_revision: 0,
+        baseline_overworld_music: overworld_music,
+        overworld_music,
+        overworld_music_revision: 0,
+        baseline_gameplay_options: gameplay_options.clone(),
+        gameplay_options,
+        gameplay_options_revision: 0,
         undo_stack: Vec::new(),
         redo_stack: Vec::new(),
         assets: crate::overworld_editor_render::OverworldAssets {
@@ -609,12 +829,13 @@ fn decode_main_layer2_workspace(
             built_in_animation_addresses: load_builtin_overworld_animation_addresses(&project)?,
             built_in_level_dot_palette: load_builtin_overworld_level_dot_palette(&project)?,
             built_in_lightning: load_builtin_overworld_lightning(&project)?,
-            animation_options: crate::overworld_editor_render::vanilla_overworld_animation_options(
-            ),
-            animation_options_runtime_installed: false,
+            animation_options,
+            animation_options_runtime_installed: loaded_animation_options.runtime_installed,
             animation_options_layout_supported: true,
-            animation_lightning_unused_low_bit: true,
+            animation_lightning_unused_low_bit: loaded_animation_options.lightning_disable_mask & 1
+                != 0,
             global_animation: None,
+            submap_exanimations,
             layer3_border,
         },
     })
@@ -1021,10 +1242,24 @@ pub(super) fn load_vanilla_overworld_palette(
     mapper: lm_rom::Mapper,
     submap: usize,
 ) -> Result<lm_graphics::Palette, String> {
-    // BufferPalettesRoutines_Overworld ($00AD25), reconstructed directly from the vanilla ROM.
+    load_vanilla_overworld_palette_for_mode(image, mapper, submap, false)
+}
+
+pub(super) fn load_vanilla_overworld_palette_for_mode(
+    image: &RomImage,
+    mapper: lm_rom::Mapper,
+    submap: usize,
+    special_world: bool,
+) -> Result<lm_graphics::Palette, String> {
+    // BufferPalettesRoutines_Overworld ($00AD25) & InitializeDefaultOverworldPalette ($004C0540).
     const AREA_SELECT: [usize; 7] = [1, 0, 3, 4, 3, 5, 2];
     // SNES bank-$00 addresses converted to headerless LoROM file offsets (shifted on ExLoROM).
-    let area_offset = mapper_rom_offset(mapper, 0x00_33d8);
+    let base_area = if special_world {
+        lm_profile::SMW_US_V1_VANILLA_OVERWORLD_SPECIAL_PALETTE_OFFSET
+    } else {
+        0x00_33d8
+    };
+    let area_offset = mapper_rom_offset(mapper, base_area);
     let object_offset = mapper_rom_offset(mapper, 0x00_3528);
     let sprite_offset = mapper_rom_offset(mapper, 0x00_357c);
     let layer3_offset = mapper_rom_offset(mapper, 0x00_35ec);
@@ -1055,14 +1290,20 @@ pub(super) fn load_vanilla_overworld_palette(
     Ok(lm_graphics::Palette { colors })
 }
 
-pub(super) fn save_vanilla_overworld_palette(
+pub(super) fn save_vanilla_overworld_palette_for_mode(
     rom: &mut RomImage,
     mapper: lm_rom::Mapper,
     submap: usize,
+    special_world: bool,
     palette: &lm_graphics::Palette,
 ) -> Result<(), String> {
     const AREA_SELECT: [usize; 7] = [1, 0, 3, 4, 3, 5, 2];
-    let area_offset = mapper_rom_offset(mapper, 0x00_33d8);
+    let base_area = if special_world {
+        lm_profile::SMW_US_V1_VANILLA_OVERWORLD_SPECIAL_PALETTE_OFFSET
+    } else {
+        0x00_33d8
+    };
+    let area_offset = mapper_rom_offset(mapper, base_area);
     let object_offset = mapper_rom_offset(mapper, 0x00_3528);
     let sprite_offset = mapper_rom_offset(mapper, 0x00_357c);
     let layer3_offset = mapper_rom_offset(mapper, 0x00_35ec);
@@ -1286,6 +1527,7 @@ fn decode_overworld_assets(
         animation_options_layout_supported,
         animation_lightning_unused_low_bit: animation_options.lightning_disable_mask & 1 != 0,
         global_animation: load_global_overworld_exanimation(&project, &profiled.profile)?,
+        submap_exanimations: std::array::from_fn(|_| None),
         layer3_border: None,
     })
 }
@@ -2328,16 +2570,49 @@ mod tests {
             baseline_player_starts: None,
             player_starts: None,
             player_starts_revision: 0,
+            baseline_warps: None,
             warps: None,
+            warps_revision: 0,
+            baseline_event_numbers: None,
             event_numbers: None,
+            event_numbers_revision: 0,
+            baseline_level_names: None,
+            level_names: None,
+            level_names_revision: 0,
+            baseline_event_tilemaps: None,
+            event_tilemaps: None,
+            event_tilemaps_revision: 0,
+            baseline_special_events: None,
+            special_events: None,
+            special_events_revision: 0,
+            baseline_messages: None,
+            messages: None,
+            messages_revision: 0,
             baseline_event_reveals: None,
             event_reveals: None,
             event_reveals_revision: 0,
+            native_sprite_layout: None,
+            native_sprites: None,
+            native_sprites_revision: 0,
             palette: lm_graphics::Palette {
                 colors: vec![lm_graphics::Bgr555(0); 256],
             },
             palette_overrides: std::array::from_fn(|_| None),
+            baseline_custom_palettes: None,
+            custom_palettes: None,
             palette_revision: 0,
+            baseline_silent_events: None,
+            silent_events: None,
+            silent_events_grouped: false,
+            silent_events_upgrade_grouped: false,
+            silent_events_revision: 0,
+            baseline_layer2_event_tiles: None,
+            layer2_event_tiles: None,
+            layer2_event_tiles_revision: 0,
+            baseline_layer2_event_groups: None,
+            layer2_event_groups: None,
+            layer2_event_groups_revision: 0,
+            event_reveal_rules: None,
             baseline_layer1: layer1.clone(),
             layer1,
             layer1_revision: 0,
@@ -2369,6 +2644,19 @@ mod tests {
             exgfx_overrides: std::collections::BTreeMap::new(),
             active_vram_submap: 0,
             gfx_revision: 0,
+            baseline_animation_options:
+                crate::overworld_editor_render::vanilla_overworld_animation_options(),
+            animation_options_revision: 0,
+            baseline_submap_exanimations: std::array::from_fn(|_| None),
+            submap_exanimation_blocks: std::array::from_fn(|_| None),
+            overworld_animation_auxiliary: None,
+            submap_exanimations_revision: 0,
+            baseline_overworld_music: None,
+            overworld_music: None,
+            overworld_music_revision: 0,
+            baseline_gameplay_options: None,
+            gameplay_options: None,
+            gameplay_options_revision: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             assets: crate::overworld_editor_render::OverworldAssets {
@@ -2394,6 +2682,7 @@ mod tests {
                 animation_options_layout_supported: true,
                 animation_lightning_unused_low_bit: true,
                 global_animation: None,
+                submap_exanimations: std::array::from_fn(|_| None),
                 layer3_border: None,
             },
         };
@@ -2620,7 +2909,7 @@ mod tests {
                 acts_like: 0,
             };
             ws.layer1_map16_revision += 1;
-            let mut pal = super::super::active_main_palette(ws, 0);
+            let mut pal = super::super::active_main_palette(ws, 0, false);
             pal.colors[65] = lm_graphics::Bgr555(0x1234);
             ws.palette_overrides[0] = Some(pal);
             ws.palette_revision += 1;
@@ -3045,5 +3334,553 @@ mod tests {
                 .source_tile,
             0x001
         );
+    }
+
+    #[test]
+    fn playable_overworld_sprites_edit_drag_duplicate_delete_undo_and_commit_atomically() {
+        let (mut app, mut workspace) = synthetic_main_overworld_workspace();
+        let snapshot = app.controller_snapshot().unwrap();
+        let layout = lm_profile::smw_us_v1_native_custom_overworld_sprite_layout(
+            &workspace.image,
+            snapshot.identity.game,
+            snapshot.identity.mapper,
+        )
+        .unwrap();
+        let controller = lm_app::NativeCustomOverworldSpriteController::decode(
+            &snapshot,
+            layout.stream,
+            layout.record_sizes,
+        )
+        .unwrap();
+        workspace.native_sprite_layout = Some(layout.clone());
+        workspace.native_sprites = Some(controller);
+        let mut editor = super::super::RomOverworldEditor {
+            search_start: "80000".into(),
+            search_end: "100000".into(),
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
+        assert!(!editor.has_staged_changes());
+
+        // Insert a sprite on submap 0
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            let snap = super::super::snapshot_main_workspace(ws);
+            ws.native_sprites
+                .as_mut()
+                .unwrap()
+                .apply_edits(&[lm_app::NativeCustomOverworldSpriteEdit::Insert {
+                    map: 0,
+                    index: 0,
+                    sprite: lm_overworld::NativeCustomOverworldSprite {
+                        id: 0x05,
+                        x: 0x40,
+                        y: 0x60,
+                        screen: 0,
+                        extra: vec![0xaa],
+                    },
+                }])
+                .unwrap();
+            super::super::push_main_undo_snapshot(ws, snap);
+            ws.native_sprites_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+        assert_eq!(editor.main_sprite_hit_test(0, (0x44, 0x64)), Some(0));
+        assert_eq!(editor.main_sprite_hit_test(0, (0x10, 0x10)), None);
+
+        // Move drag (+16, +8)
+        editor.native_sprite_selection.insert(0);
+        let move_drag = super::super::NativeSpriteDrag {
+            map: 0,
+            anchor: (0x40, 0x60),
+            selected: vec![0],
+            kind: super::super::NativeSpriteDragKind::Move,
+        };
+        editor
+            .finish_main_sprite_drag(&move_drag, (0x50, 0x68))
+            .unwrap();
+        let moved = &editor
+            .main_layer2_workspace
+            .as_ref()
+            .unwrap()
+            .native_sprites
+            .as_ref()
+            .unwrap()
+            .table()
+            .maps[0][0];
+        assert_eq!((moved.x, moved.y), (0x50, 0x68));
+
+        // Duplicate drag
+        let dup_drag = super::super::NativeSpriteDrag {
+            map: 0,
+            anchor: (0x50, 0x68),
+            selected: vec![0],
+            kind: super::super::NativeSpriteDragKind::Duplicate,
+        };
+        editor
+            .finish_main_sprite_drag(&dup_drag, (0x80, 0x90))
+            .unwrap();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .native_sprites
+                .as_ref()
+                .unwrap()
+                .table()
+                .maps[0]
+                .len(),
+            2
+        );
+
+        // Delete selection (removes duplicate)
+        editor.delete_main_sprite_selection().unwrap();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .native_sprites
+                .as_ref()
+                .unwrap()
+                .table()
+                .maps[0]
+                .len(),
+            1
+        );
+
+        // Undo delete restores 2 sprites, then commit atomically and reopen from ROM!
+        editor.undo_main_overworld();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .native_sprites
+                .as_ref()
+                .unwrap()
+                .table()
+                .maps[0]
+                .len(),
+            2
+        );
+        let command = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(command).unwrap();
+        let reopened = app
+            .project()
+            .unwrap()
+            .load_native_custom_overworld_sprites(layout.stream, &layout.record_sizes)
+            .unwrap();
+        assert_eq!(reopened.table.maps[0].len(), 2);
+        assert_eq!(reopened.table.maps[0][0].id, 0x05);
+        assert_eq!(
+            (reopened.table.maps[0][0].x, reopened.table.maps[0][0].y),
+            (0x50, 0x68)
+        );
+    }
+
+    #[test]
+    fn playable_overworld_warps_level_metadata_animation_options_and_png_export() {
+        let (mut app, mut workspace) = synthetic_main_overworld_workspace();
+        let warps = lm_overworld::OverworldWarpLinkTable {
+            links: vec![lm_overworld::OverworldWarpLink {
+                source: lm_overworld::OverworldWarpEndpoint {
+                    packed_vertical: 0x0011,
+                    horizontal_tile: 0x0007,
+                },
+                destination: lm_overworld::OverworldWarpEndpoint {
+                    packed_vertical: 0x04a8,
+                    horizontal_tile: 0x0148,
+                },
+            }],
+        };
+        workspace.baseline_warps = Some(warps.clone());
+        workspace.warps = Some(warps);
+        let events = lm_overworld::EventNumberMap::default();
+        workspace.baseline_event_numbers = Some(events.clone());
+        workspace.event_numbers = Some(events);
+        let names = lm_overworld::NativeOverworldLevelNameTable {
+            names: vec![lm_overworld::OverworldLevelName {
+                level: 0x000,
+                tiles: super::super::encode_smw_level_name("YOSHI'S ISLAND"),
+                raw_flags: 0,
+            }],
+        };
+        workspace.baseline_level_names = Some(names.clone());
+        workspace.level_names = Some(names);
+        let mut editor = super::super::RomOverworldEditor {
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
+        editor.load_main_warp_link();
+
+        // Add & undo warp link
+        editor.main_warp.source_vertical = "000A".into();
+        editor.main_warp.source_horizontal = "0003".into();
+        editor.main_warp.destination_vertical = "FFFF".into();
+        editor.main_warp.destination_horizontal = "FFFF".into();
+        editor.add_main_warp_link().unwrap();
+        assert_eq!(
+            editor
+                .main_layer2_workspace
+                .as_ref()
+                .unwrap()
+                .warps
+                .as_ref()
+                .unwrap()
+                .links
+                .len(),
+            2
+        );
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+        editor.undo_main_overworld();
+        assert!(!editor.has_staged_changes());
+
+        // Toggle pristine lightning option, commit atomically, and reopen from ROM
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            super::super::push_main_undo(ws);
+            ws.assets.animation_options[0].original_lightning = true;
+            ws.animation_options_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        let command = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(command).unwrap();
+        let reopened_opts = app
+            .project()
+            .unwrap()
+            .load_installed_overworld_animation_options(
+                lm_profile::smw_us_v1_overworld_animation_options_layout_for_mapper(
+                    lm_rom::Mapper::LoRom,
+                ),
+            )
+            .unwrap();
+        // Map 0 is bit 7 cleared -> 0xf7 & !0x80 == 0x77
+        assert_eq!(reopened_opts.lightning_disable_mask, 0x77);
+
+        // PNG export produces valid 256x224 viewport and 512x512 full map PNGs
+        editor.composed_main_overview = false;
+        let viewport_png = editor.render_main_overworld_png().unwrap();
+        assert_eq!(&viewport_png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(
+            u32::from_be_bytes(viewport_png[16..20].try_into().unwrap()),
+            256
+        );
+        assert_eq!(
+            u32::from_be_bytes(viewport_png[20..24].try_into().unwrap()),
+            224
+        );
+
+        editor.composed_main_overview = true;
+        let full_png = editor.render_main_overworld_png().unwrap();
+        assert_eq!(&full_png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(
+            u32::from_be_bytes(full_png[16..20].try_into().unwrap()),
+            512
+        );
+        assert_eq!(
+            u32::from_be_bytes(full_png[20..24].try_into().unwrap()),
+            512
+        );
+    }
+
+    #[test]
+    fn playable_overworld_event_tilemaps_special_events_messages_layer3_and_exanimation_undo_and_render()
+     {
+        let (app, mut workspace) = synthetic_main_overworld_workspace();
+        let tilemaps = lm_overworld::EventTilemapBuffers::default();
+        workspace.baseline_event_tilemaps = Some(tilemaps.clone());
+        workspace.event_tilemaps = Some(tilemaps);
+        let specials = lm_overworld::SpecialEventRevealTable::default();
+        workspace.baseline_special_events = Some(specials.clone());
+        workspace.special_events = Some(specials);
+        let messages = vec![lm_overworld::OverworldMessage([0x1f; 144]); 194];
+        workspace.baseline_messages = Some(messages.clone());
+        workspace.messages = Some(messages);
+        let mut editor = super::super::RomOverworldEditor {
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
+        assert!(!editor.has_staged_changes());
+
+        // Edit event tilemap cell, special event, message, Layer 3 settings, and submap ExAnimation
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            super::super::push_main_undo(ws);
+            let cell = super::super::layer1_cell_index(4, 3).unwrap();
+            ws.event_tilemaps.as_mut().unwrap().primary_bytes_mut()[cell] = 0x12;
+            ws.event_tilemaps_revision += 1;
+            ws.special_events.as_mut().unwrap().directions[0] = 0x05;
+            ws.special_events_revision += 1;
+            ws.messages.as_mut().unwrap()[0].0 =
+                super::super::encode_smw_message_text("HELLO WORLD!");
+            ws.messages_revision += 1;
+            let mut l3 = lm_overworld::OverworldLayer3SettingsRecord::from_bytes(
+                *ws.overworld_settings.records[0].encoded(),
+            );
+            l3.set_uses_custom_tilemap(true);
+            l3.set_tilemap_file(0x123).unwrap();
+            ws.overworld_settings.records[0] =
+                lm_level::ExpandedLevelSettingsRecord::from_encoded(*l3.encoded());
+            ws.overworld_settings_revision += 1;
+            let rec =
+                super::super::build_exanimation_record("13", "00", "0001", false, "1F 00 00 7C")
+                    .unwrap();
+            ws.assets.submap_exanimations[0] = Some(lm_graphics::CompactExAnimation {
+                header_value: 0,
+                setting: 0,
+                trigger_mask: 0,
+                trigger_values: [0; 16],
+                records: vec![rec],
+            });
+            ws.submap_exanimations_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+
+        // Verify live ExAnimation rendering on the composed overworld PNG works without error
+        editor.animation_preview_paused = false;
+        editor.animation_preview_tick = 2;
+        let animated_png = editor.render_main_overworld_png().unwrap();
+        assert_eq!(&animated_png[..8], b"\x89PNG\r\n\x1a\n");
+
+        // Undo restores all five domains cleanly
+        editor.undo_main_overworld();
+        assert!(!editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_none());
+    }
+
+    #[test]
+    fn playable_overworld_music_and_gameplay_options_commit_reopen_and_undo() {
+        let (mut app, mut workspace) = synthetic_main_overworld_workspace();
+        let music = lm_profile::OverworldSubmapMusicTable::default();
+        workspace.baseline_overworld_music = Some(music);
+        workspace.overworld_music = Some(music);
+        let opts = lm_profile::OverworldGameplayOptions::default();
+        workspace.baseline_gameplay_options = Some(opts.clone());
+        workspace.gameplay_options = Some(opts);
+        let mut editor = super::super::RomOverworldEditor {
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
+        assert!(!editor.has_staged_changes());
+
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            super::super::push_main_undo(ws);
+            let m = ws.overworld_music.as_mut().unwrap();
+            m.normal[0] = 0x08;
+            m.special_world[1] = 0x09;
+            ws.overworld_music_revision += 1;
+            let o = ws.gameplay_options.as_mut().unwrap();
+            o.allow_start_select_exit = false;
+            o.allow_main_map_start_scroll = false;
+            ws.gameplay_options_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+
+        let command = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(command).unwrap();
+        let reopened_music = lm_profile::load_smw_us_v1_overworld_music_for_mapper(
+            &app.project().unwrap().rom,
+            lm_rom::Mapper::LoRom,
+        )
+        .unwrap();
+        assert_eq!(reopened_music.normal[0], 0x08);
+        assert_eq!(reopened_music.special_world[1], 0x09);
+        let reopened_opts = lm_profile::load_smw_us_v1_overworld_gameplay_options_for_mapper(
+            &app.project().unwrap().rom,
+            lm_rom::Mapper::LoRom,
+        )
+        .unwrap();
+        assert!(!reopened_opts.allow_start_select_exit);
+        assert!(!reopened_opts.allow_main_map_start_scroll);
+
+        editor.undo_main_overworld();
+        assert!(!editor.has_staged_changes());
+    }
+
+    #[test]
+    fn playable_overworld_custom_palettes_silent_events_and_extended_options_commit_reopen_and_undo()
+     {
+        let (mut app, mut workspace) = synthetic_main_overworld_workspace();
+        let opts = lm_profile::OverworldGameplayOptions::default();
+        workspace.baseline_gameplay_options = Some(opts.clone());
+        workspace.gameplay_options = Some(opts);
+        let silent = lm_profile::OverworldSilentEventTable::default();
+        workspace.baseline_silent_events = Some(silent.clone());
+        workspace.silent_events = Some(silent);
+        let mut editor = super::super::RomOverworldEditor {
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
+        assert!(!editor.has_staged_changes());
+
+        // Enable custom palettes ($1C00), edit Normal & Special World colors, add a Layer 1 silent
+        // event, enable Grouped silent events, and toggle Layer 2 fade + speed + Lightning shared palette.
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            super::super::push_main_undo(ws);
+            let mut custom = super::super::seed_custom_overworld_palettes(ws);
+            custom.palette_for_mut(0, false)[1] = 0x7fff;
+            custom.palette_for_mut(0, true)[1] = 0x03e0;
+            ws.custom_palettes = Some(custom);
+            ws.palette_revision += 1;
+
+            ws.silent_events.as_mut().unwrap().records.push(
+                lm_profile::OverworldSilentEventRecord {
+                    event_index: 0x01,
+                    flags: 0x00,
+                    source_tile: 0x0055,
+                    destination_tile: super::super::layer1_cell_index(2, 1).unwrap() as u16,
+                },
+            );
+            ws.silent_events_upgrade_grouped = true;
+            ws.silent_events_revision += 1;
+
+            let o = ws.gameplay_options.as_mut().unwrap();
+            o.disable_layer2_path_fade = true;
+            o.layer2_path_reveal_speed = 32;
+            o.lightning_uses_shared_palette = true;
+            ws.gameplay_options_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+
+        // Verify live event preview simulation transforms Layer 1 cell (2, 1) when event 01 is passed.
+        let ws_ref = editor.main_layer2_workspace.as_ref().unwrap();
+        let eff_before = super::super::effective_main_layer1(ws_ref, Some(1));
+        assert_ne!(eff_before.tiles[64 + 2], 0x0055);
+        let eff_after = super::super::effective_main_layer1(ws_ref, Some(2));
+        assert_eq!(eff_after.tiles[64 + 2], 0x0055);
+
+        // Verify Special World palette preview renders a valid PNG without error.
+        editor.special_world_palette = true;
+        editor.preview_event_reveals_up_to = true;
+        editor.selected_event_reveal = 1;
+        let sw_png = editor.render_main_overworld_png().unwrap();
+        assert_eq!(&sw_png[..8], b"\x89PNG\r\n\x1a\n");
+
+        // Commit atomically and verify ROM reopen across all three Wave 4 domains.
+        let command = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(command).unwrap();
+        let rom = &app.project().unwrap().rom;
+        let (reopened_custom, pal_storage) =
+            lm_profile::load_smw_us_v1_custom_overworld_palettes_for_mapper(
+                rom,
+                lm_rom::Mapper::LoRom,
+            )
+            .unwrap();
+        assert!(matches!(
+            pal_storage,
+            lm_profile::SmwUsV1CustomOverworldPaletteStorage::Installed { .. }
+        ));
+        let reopened_custom = reopened_custom.unwrap();
+        assert_eq!(reopened_custom.palette_for(0, false)[1], 0x7fff);
+        assert_eq!(reopened_custom.palette_for(0, true)[1], 0x03e0);
+
+        let (reopened_silent, silent_storage) =
+            lm_profile::load_smw_us_v1_overworld_silent_events_for_mapper(
+                rom,
+                lm_rom::Mapper::LoRom,
+            )
+            .unwrap();
+        assert!(matches!(
+            silent_storage,
+            lm_profile::SmwUsV1OverworldSilentEventStorage::Grouped { .. }
+        ));
+        assert_eq!(reopened_silent.records.len(), 1);
+        assert_eq!(reopened_silent.records[0].source_tile, 0x0055);
+
+        let reopened_opts = lm_profile::load_smw_us_v1_overworld_gameplay_options_for_mapper(
+            rom,
+            lm_rom::Mapper::LoRom,
+        )
+        .unwrap();
+        assert!(reopened_opts.disable_layer2_path_fade);
+        assert_eq!(reopened_opts.layer2_path_reveal_speed, 32);
+        assert!(reopened_opts.lightning_uses_shared_palette);
+
+        // Undo restores staged state cleanly.
+        editor.undo_main_overworld();
+        assert!(!editor.has_staged_changes());
+    }
+
+    #[test]
+    fn playable_overworld_layer2_event_tiles_groups_and_live_preview_commit_reopen_and_undo() {
+        let (mut app, mut workspace) = synthetic_main_overworld_workspace();
+        let buffer = lm_profile::OverworldLayer2EventTileBuffer::default();
+        workspace.baseline_layer2_event_tiles = Some(buffer.clone());
+        workspace.layer2_event_tiles = Some(buffer);
+        let groups = lm_profile::OverworldLayer2EventGroups::default();
+        workspace.baseline_layer2_event_groups = Some(groups.clone());
+        workspace.layer2_event_groups = Some(groups);
+        let mut editor = super::super::RomOverworldEditor {
+            main_layer2_workspace: Some(workspace),
+            ..Default::default()
+        };
+        assert!(!editor.has_staged_changes());
+
+        // Edit a 6x6 event tile block cell and stamp it onto event 00 at Layer 2 cell (6, 4).
+        let dest_offset = lm_profile::layer2_canvas_to_dest_offset(6, 4).unwrap();
+        {
+            let ws = editor.main_layer2_workspace.as_mut().unwrap();
+            super::super::push_main_undo(ws);
+            let buf = ws.layer2_event_tiles.as_mut().unwrap();
+            buf.tiles[0] = 0x1000;
+            buf.tiles[35] = 0x5000;
+            ws.layer2_event_tiles_revision += 1;
+            ws.layer2_event_groups.as_mut().unwrap().events[0].push(
+                lm_profile::OverworldLayer2EventPlacement {
+                    source_offset: 0,
+                    dest_offset,
+                },
+            );
+            ws.layer2_event_groups_revision += 1;
+        }
+        assert!(editor.has_staged_changes());
+        assert!(editor.staged_recovery_generation(&app).is_some());
+
+        // Verify live Layer 2 event preview applies the 6x6 block when event 00 is passed.
+        let ws_ref = editor.main_layer2_workspace.as_ref().unwrap();
+        let eff_before = super::super::effective_main_layer2(ws_ref, Some(0));
+        assert_ne!(eff_before.tiles[4 * 128 + 6], 0x1000);
+        let eff_after = super::super::effective_main_layer2(ws_ref, Some(1));
+        assert_eq!(eff_after.tiles[4 * 128 + 6], 0x1000);
+        assert_eq!(eff_after.tiles[9 * 128 + 11], 0x5000);
+
+        // Verify composed PNG renders cleanly with live Layer 2 event preview enabled.
+        editor.preview_event_reveals_up_to = true;
+        editor.selected_event_reveal = 0;
+        let png = editor.render_main_overworld_png().unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+
+        // Commit atomically (auto-expands pristine 512 KiB ROM to 1 MiB) and reopen both domains.
+        let command = editor.prepare_main_layer2_commit().unwrap();
+        app.dispatch(command).unwrap();
+        let rom = &app.project().unwrap().rom;
+        assert_eq!(rom.logical_len(), 0x10_0000);
+        let reopened_buf = lm_profile::load_smw_us_v1_overworld_layer2_event_tiles_for_mapper(
+            rom,
+            lm_rom::Mapper::LoRom,
+        )
+        .unwrap();
+        assert_eq!(reopened_buf.tiles[0], 0x1000);
+        assert_eq!(reopened_buf.tiles[35], 0x5000);
+        let reopened_groups = lm_profile::load_smw_us_v1_overworld_layer2_event_groups_for_mapper(
+            rom,
+            lm_rom::Mapper::LoRom,
+        )
+        .unwrap();
+        assert_eq!(reopened_groups.events[0].len(), 1);
+        assert_eq!(reopened_groups.events[0][0].dest_offset, dest_offset);
+
+        // Undo restores staged state cleanly.
+        editor.undo_main_overworld();
+        assert!(!editor.has_staged_changes());
     }
 }

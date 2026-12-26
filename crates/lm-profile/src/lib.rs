@@ -44,16 +44,20 @@ mod overworld_animation_runtime;
 mod overworld_boss_sequence;
 mod overworld_builtin_animation;
 mod overworld_builtin_lightning;
+mod overworld_custom_palette;
 mod overworld_event;
 mod overworld_event_number;
 mod overworld_event_tilemap;
+mod overworld_layer2_events;
 mod overworld_level_name;
 mod overworld_main_layer2;
 mod overworld_message_patch;
 mod overworld_path;
 mod overworld_path_patch;
 mod overworld_player_start;
+mod overworld_runtime_options;
 mod overworld_settings;
+mod overworld_silent_event;
 mod overworld_special_event;
 mod overworld_warp;
 mod overworld_warp_patch;
@@ -405,6 +409,14 @@ pub use overworld_builtin_lightning::{
     LUNAR_MAGIC_OVERWORLD_LIGHTNING_MASK_DESCRIPTOR_FIELD, builtin_overworld_lightning_layout,
     probe_builtin_overworld_lightning_sources,
 };
+pub use overworld_custom_palette::{
+    CUSTOM_OVERWORLD_PALETTE_BYTES, CUSTOM_OVERWORLD_PALETTE_COLORS,
+    CUSTOM_OVERWORLD_PALETTE_COUNT, CustomOverworldPaletteError, CustomOverworldPaletteTable,
+    SMW_US_V1_CUSTOM_OVERWORLD_PALETTE_HOOK_OFFSET,
+    SMW_US_V1_VANILLA_OVERWORLD_SPECIAL_PALETTE_OFFSET, SmwUsV1CustomOverworldPaletteStorage,
+    load_smw_us_v1_custom_overworld_palettes_for_mapper,
+    save_smw_us_v1_custom_overworld_palettes_for_mapper,
+};
 pub use overworld_event::{
     SMW_US_V1_OVERWORLD_EVENT_DESTINATION_OPERAND_OFFSET, SMW_US_V1_OVERWORLD_EVENT_FIXED_ENTRIES,
     SMW_US_V1_OVERWORLD_EVENT_SEARCH_END, SMW_US_V1_OVERWORLD_EVENT_SEARCH_START,
@@ -427,6 +439,19 @@ pub use overworld_event_tilemap::{
     load_smw_us_v1_event_tilemaps_for_mapper, smw_us_v1_event_tilemap_installation_plan,
     smw_us_v1_event_tilemap_locator, smw_us_v1_event_tilemap_locator_for_mapper,
     smw_us_v1_event_tilemap_update_policy,
+};
+pub use overworld_layer2_events::{
+    OVERWORLD_L2_EVENT_MAX_GROUPS, OVERWORLD_L2_EVENT_MAX_PLACEMENTS,
+    OVERWORLD_L2_EVENT_SPLIT_ALIGNMENT, OVERWORLD_L2_EVENT_TILE_BLANK,
+    OVERWORLD_L2_EVENT_TILE_BUFFER_WORDS, OVERWORLD_L2_EVENT_VANILLA_GROUPS,
+    OverworldEventRevealTileRules, OverworldLayer2EventGroups, OverworldLayer2EventPlacement,
+    OverworldLayer2EventTileBuffer, OverworldLayer2EventsError, apply_layer1_event_reveal_rules,
+    apply_layer2_event_tile, layer2_canvas_to_dest_offset, layer2_dest_offset_to_canvas,
+    load_smw_us_v1_overworld_event_reveal_rules_for_mapper,
+    load_smw_us_v1_overworld_layer2_event_groups_for_mapper,
+    load_smw_us_v1_overworld_layer2_event_tiles_for_mapper,
+    save_smw_us_v1_overworld_layer2_event_groups_for_mapper,
+    save_smw_us_v1_overworld_layer2_event_tiles_for_mapper,
 };
 pub use overworld_level_name::{
     OverworldLevelNamePatchBuildError, SMW_US_V1_OVERWORLD_NAME_CODES_OFFSET,
@@ -476,6 +501,16 @@ pub use overworld_player_start::{
     SMW_US_V1_OVERWORLD_CUSTOM_START_PRISTINE, SMW_US_V1_OVERWORLD_PLAYER_START_OPTIONS_OFFSET,
     smw_us_v1_overworld_player_start_layout,
 };
+pub use overworld_runtime_options::{
+    OVERWORLD_PATH_REVEAL_SPEEDS, OVERWORLD_SONG_LABELS, OverworldGameplayOptions,
+    OverworldRuntimeOptionsError, OverworldSubmapMusicTable,
+    SMW_US_V1_OVERWORLD_MUSIC_NORMAL_OFFSET, SMW_US_V1_OVERWORLD_MUSIC_SPECIAL_OFFSET,
+    decode_forest_ghost_events, encode_forest_ghost_events,
+    load_smw_us_v1_overworld_gameplay_options_for_mapper,
+    load_smw_us_v1_overworld_music_for_mapper,
+    save_smw_us_v1_overworld_gameplay_options_for_mapper,
+    save_smw_us_v1_overworld_music_for_mapper,
+};
 pub use overworld_settings::{
     LoadedSmwUsV1ExpandedLevelSettings, LoadedSmwUsV1OverworldLayer3Settings,
     LoadedSmwUsV1OverworldSettings, SMW_US_V1_EXPANDED_SETTINGS_PAYLOAD_OFFSET,
@@ -489,6 +524,15 @@ pub use overworld_settings::{
     smw_us_v1_overworld_animation_options_layout,
     smw_us_v1_overworld_animation_options_layout_for_mapper,
     smw_us_v1_overworld_layer3_settings_layout,
+};
+pub use overworld_silent_event::{
+    OverworldSilentEventError, OverworldSilentEventRecord, OverworldSilentEventTable,
+    SMW_US_V1_SILENT_EVENT_GROUPED_HOOK_1, SMW_US_V1_SILENT_EVENT_GROUPED_HOOK_2,
+    SMW_US_V1_SILENT_EVENT_LEGACY_COUNT, SMW_US_V1_SILENT_EVENT_LEGACY_DEST_PTR,
+    SMW_US_V1_SILENT_EVENT_LEGACY_EVENT_PTR, SMW_US_V1_SILENT_EVENT_LEGACY_FLAGS_PTR,
+    SMW_US_V1_SILENT_EVENT_LEGACY_SOURCE_PTR, SmwUsV1OverworldSilentEventStorage,
+    load_smw_us_v1_overworld_silent_events_for_mapper,
+    save_smw_us_v1_overworld_silent_events_for_mapper,
 };
 pub use overworld_special_event::{
     SMW_US_V1_SPECIAL_EVENT_DESTINATION_OPERAND, SMW_US_V1_SPECIAL_EVENT_DIRECTION_OPERAND,

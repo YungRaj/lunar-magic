@@ -193,7 +193,11 @@ enum MapPaintTool {
     NativeSprite,
     RouteSource,
     RouteDestination,
+    WarpSource,
+    WarpDestination,
     EventReveal,
+    SpecialEventReveal,
+    Layer2EventTile,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,6 +212,7 @@ pub(crate) enum OverworldSubeditor {
     Warps,
     PathLinks,
     PlayerStarts,
+    BossSequences,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -353,13 +358,29 @@ struct MainOverworldSnapshot {
     paths: OverworldPathLinkTable,
     layer1_map16: lm_level::Map16SetFile,
     player_starts: Option<lm_overworld::NativeOverworldPlayerStarts>,
-    palette_overrides: [Option<Palette>; 7],
+    warps: Option<lm_overworld::OverworldWarpLinkTable>,
+    event_numbers: Option<lm_overworld::EventNumberMap>,
+    level_names: Option<lm_overworld::NativeOverworldLevelNameTable>,
+    event_tilemaps: Option<lm_overworld::EventTilemapBuffers>,
+    special_events: Option<lm_overworld::SpecialEventRevealTable>,
+    messages: Option<Vec<lm_overworld::OverworldMessage>>,
+    palette_overrides: [Option<Palette>; 14],
+    custom_palettes: Option<lm_profile::CustomOverworldPaletteTable>,
+    silent_events: Option<lm_profile::OverworldSilentEventTable>,
+    silent_events_upgrade_grouped: bool,
+    layer2_event_tiles: Option<lm_profile::OverworldLayer2EventTileBuffer>,
+    layer2_event_groups: Option<lm_profile::OverworldLayer2EventGroups>,
     gfx1c_override: Option<Vec<lm_graphics::IndexedTile>>,
     gfx1d_override: Option<Vec<lm_graphics::IndexedTile>>,
     gfx1e_override: Option<Vec<lm_graphics::IndexedTile>>,
     overworld_settings: lm_level::ExpandedOverworldSettings,
     exgfx_overrides: BTreeMap<u16, Vec<lm_graphics::IndexedTile>>,
     event_reveals: Option<lm_overworld::EventRevealTable>,
+    native_sprites_table: Option<lm_overworld::NativeCustomOverworldSpriteTable>,
+    animation_options: [crate::overworld_editor_render::OverworldAnimationOptions; 7],
+    submap_exanimations: [Option<lm_graphics::CompactExAnimation>; 7],
+    overworld_music: Option<lm_profile::OverworldSubmapMusicTable>,
+    gameplay_options: Option<lm_profile::OverworldGameplayOptions>,
 }
 
 struct MainLayer2Workspace {
@@ -371,14 +392,47 @@ struct MainLayer2Workspace {
     baseline_player_starts: Option<lm_overworld::NativeOverworldPlayerStarts>,
     player_starts: Option<lm_overworld::NativeOverworldPlayerStarts>,
     player_starts_revision: u64,
+    baseline_warps: Option<lm_overworld::OverworldWarpLinkTable>,
     warps: Option<lm_overworld::OverworldWarpLinkTable>,
+    warps_revision: u64,
+    baseline_event_numbers: Option<lm_overworld::EventNumberMap>,
     event_numbers: Option<lm_overworld::EventNumberMap>,
+    event_numbers_revision: u64,
+    baseline_level_names: Option<lm_overworld::NativeOverworldLevelNameTable>,
+    level_names: Option<lm_overworld::NativeOverworldLevelNameTable>,
+    level_names_revision: u64,
+    baseline_event_tilemaps: Option<lm_overworld::EventTilemapBuffers>,
+    event_tilemaps: Option<lm_overworld::EventTilemapBuffers>,
+    event_tilemaps_revision: u64,
+    baseline_special_events: Option<lm_overworld::SpecialEventRevealTable>,
+    special_events: Option<lm_overworld::SpecialEventRevealTable>,
+    special_events_revision: u64,
+    baseline_messages: Option<Vec<lm_overworld::OverworldMessage>>,
+    messages: Option<Vec<lm_overworld::OverworldMessage>>,
+    messages_revision: u64,
     baseline_event_reveals: Option<lm_overworld::EventRevealTable>,
     event_reveals: Option<lm_overworld::EventRevealTable>,
     event_reveals_revision: u64,
+    native_sprite_layout: Option<lm_profile::SmwUsV1NativeCustomOverworldSpriteLayout>,
+    native_sprites: Option<NativeCustomOverworldSpriteController>,
+    native_sprites_revision: u64,
     palette: Palette,
-    palette_overrides: [Option<Palette>; 7],
+    palette_overrides: [Option<Palette>; 14],
+    baseline_custom_palettes: Option<lm_profile::CustomOverworldPaletteTable>,
+    custom_palettes: Option<lm_profile::CustomOverworldPaletteTable>,
     palette_revision: u64,
+    baseline_silent_events: Option<lm_profile::OverworldSilentEventTable>,
+    silent_events: Option<lm_profile::OverworldSilentEventTable>,
+    silent_events_grouped: bool,
+    silent_events_upgrade_grouped: bool,
+    silent_events_revision: u64,
+    baseline_layer2_event_tiles: Option<lm_profile::OverworldLayer2EventTileBuffer>,
+    layer2_event_tiles: Option<lm_profile::OverworldLayer2EventTileBuffer>,
+    layer2_event_tiles_revision: u64,
+    baseline_layer2_event_groups: Option<lm_profile::OverworldLayer2EventGroups>,
+    layer2_event_groups: Option<lm_profile::OverworldLayer2EventGroups>,
+    layer2_event_groups_revision: u64,
+    event_reveal_rules: Option<lm_profile::OverworldEventRevealTileRules>,
     assets: OverworldAssets,
     layer1: lm_overworld::OverworldLayer,
     baseline_layer1: lm_overworld::OverworldLayer,
@@ -397,6 +451,18 @@ struct MainLayer2Workspace {
     exgfx_overrides: BTreeMap<u16, Vec<lm_graphics::IndexedTile>>,
     active_vram_submap: usize,
     gfx_revision: u64,
+    baseline_animation_options: [crate::overworld_editor_render::OverworldAnimationOptions; 7],
+    animation_options_revision: u64,
+    baseline_submap_exanimations: [Option<lm_graphics::CompactExAnimation>; 7],
+    submap_exanimation_blocks: [Option<lm_rats::RatsBlock>; 7],
+    overworld_animation_auxiliary: Option<lm_rats::RatsBlock>,
+    submap_exanimations_revision: u64,
+    baseline_overworld_music: Option<lm_profile::OverworldSubmapMusicTable>,
+    overworld_music: Option<lm_profile::OverworldSubmapMusicTable>,
+    overworld_music_revision: u64,
+    baseline_gameplay_options: Option<lm_profile::OverworldGameplayOptions>,
+    gameplay_options: Option<lm_profile::OverworldGameplayOptions>,
+    gameplay_options_revision: u64,
     undo_stack: Vec<MainOverworldSnapshot>,
     redo_stack: Vec<MainOverworldSnapshot>,
 }
@@ -407,13 +473,32 @@ impl MainLayer2Workspace {
             || self.layer1 != self.baseline_layer1
             || self.layer1_map16 != self.baseline_layer1_map16
             || self.player_starts != self.baseline_player_starts
+            || self.warps != self.baseline_warps
+            || self.event_numbers != self.baseline_event_numbers
+            || self.level_names != self.baseline_level_names
+            || self.event_tilemaps != self.baseline_event_tilemaps
+            || self.special_events != self.baseline_special_events
+            || self.messages != self.baseline_messages
             || self.palette_overrides.iter().any(Option::is_some)
+            || self.custom_palettes != self.baseline_custom_palettes
+            || self.silent_events != self.baseline_silent_events
+            || self.silent_events_upgrade_grouped
+            || self.layer2_event_tiles != self.baseline_layer2_event_tiles
+            || self.layer2_event_groups != self.baseline_layer2_event_groups
             || self.gfx1c_override.is_some()
             || self.gfx1d_override.is_some()
             || self.gfx1e_override.is_some()
             || self.overworld_settings != self.baseline_overworld_settings
             || !self.exgfx_overrides.is_empty()
             || self.event_reveals != self.baseline_event_reveals
+            || self
+                .native_sprites
+                .as_ref()
+                .is_some_and(NativeCustomOverworldSpriteController::is_modified)
+            || self.assets.animation_options != self.baseline_animation_options
+            || self.assets.submap_exanimations != self.baseline_submap_exanimations
+            || self.overworld_music != self.baseline_overworld_music
+            || self.gameplay_options != self.baseline_gameplay_options
     }
 }
 
@@ -448,6 +533,63 @@ impl Default for MainPathLinkForm {
             one_way: false,
             loaded: None,
         }
+    }
+}
+
+struct MainWarpLinkForm {
+    index: usize,
+    source_vertical: String,
+    source_horizontal: String,
+    destination_vertical: String,
+    destination_horizontal: String,
+    loaded: Option<usize>,
+}
+
+impl Default for MainWarpLinkForm {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            source_vertical: "FFFF".into(),
+            source_horizontal: "FFFF".into(),
+            destination_vertical: "FFFF".into(),
+            destination_horizontal: "FFFF".into(),
+            loaded: None,
+        }
+    }
+}
+
+impl MainWarpLinkForm {
+    fn set(&mut self, link: lm_overworld::OverworldWarpLink) {
+        self.source_vertical = format!("{:04X}", link.source.packed_vertical);
+        self.source_horizontal = format!("{:04X}", link.source.horizontal_tile);
+        self.destination_vertical = format!("{:04X}", link.destination.packed_vertical);
+        self.destination_horizontal = format!("{:04X}", link.destination.horizontal_tile);
+        self.loaded = Some(self.index);
+    }
+
+    fn parse(&self) -> Result<lm_overworld::OverworldWarpLink, String> {
+        Ok(lm_overworld::OverworldWarpLink {
+            source: OverworldWarpEndpoint {
+                packed_vertical: level_editor_forms::parse_hex_u16(
+                    self.source_vertical.trim(),
+                    "warp source vertical",
+                )?,
+                horizontal_tile: level_editor_forms::parse_hex_u16(
+                    self.source_horizontal.trim(),
+                    "warp source horizontal",
+                )?,
+            },
+            destination: OverworldWarpEndpoint {
+                packed_vertical: level_editor_forms::parse_hex_u16(
+                    self.destination_vertical.trim(),
+                    "warp destination vertical",
+                )?,
+                horizontal_tile: level_editor_forms::parse_hex_u16(
+                    self.destination_horizontal.trim(),
+                    "warp destination horizontal",
+                )?,
+            },
+        })
     }
 }
 
@@ -511,6 +653,11 @@ pub(crate) struct RomOverworldEditor {
     tile: String,
     active_tile: String,
     level_node: String,
+    level_meta_loaded: Option<(usize, usize, u16)>,
+    level_event_number: String,
+    level_name_text: String,
+    level_message_slot: usize,
+    level_message_text: String,
     loaded: Option<(u64, u64, usize, usize, usize)>,
     paint_tool: MapPaintTool,
     paint_anchor: Option<(usize, usize)>,
@@ -522,11 +669,49 @@ pub(crate) struct RomOverworldEditor {
     selected_palette_color: usize,
     exgfx_form_submap: Option<usize>,
     exgfx_form_slots: [String; 6],
+    layer3_form_submap: Option<usize>,
+    layer3_custom_tilemap: bool,
+    layer3_custom_graphics: bool,
+    layer3_tilemap_file: String,
+    layer3_tilemap_size: u8,
+    layer3_tilemap_position: u8,
+    layer3_gfx_slots: [String; 4],
     show_event_reveal_overlays: bool,
     preview_event_reveals_up_to: bool,
     selected_event_reveal: usize,
     event_reveal_source: String,
     event_reveal_loaded: Option<usize>,
+    event_cell_loaded: Option<(usize, usize)>,
+    event_cell_index: String,
+    event_cell_aux: String,
+    event_cell_high: String,
+    selected_special_event: usize,
+    special_event_source: String,
+    special_event_direction: String,
+    special_event_loaded: Option<usize>,
+    main_exanim_slot: usize,
+    main_exanim_slot_loaded: Option<(usize, usize)>,
+    main_exanim_kind: String,
+    main_exanim_trigger: String,
+    main_exanim_dest: String,
+    main_exanim_dest_flag: bool,
+    main_exanim_frames: String,
+    ghost_events_text: String,
+    ghost_events_loaded: bool,
+    special_world_palette: bool,
+    silent_event_filter: Option<u8>,
+    silent_event_new_event: u8,
+    silent_event_new_layer2: bool,
+    silent_event_new_source: String,
+    silent_event_new_dest: String,
+    l2_event_active_event: usize,
+    l2_event_use_2x2: bool,
+    l2_event_block_index: usize,
+    l2_event_selected_cell: usize,
+    l2_event_cell_word_text: String,
+    l2_event_cell_loaded: Option<(u16, usize)>,
+    l2_event_block_texture: Option<egui::TextureHandle>,
+    l2_event_block_rendered_key: Option<(u64, u16, usize, bool)>,
     pending_subeditor: Option<OverworldSubeditor>,
     image_import: image_import::ImageImportForm,
     image_loader: DocumentLoader,
@@ -544,6 +729,7 @@ pub(crate) struct RomOverworldEditor {
     hide_levels: bool,
     hide_starts: bool,
     hide_warps: bool,
+    hide_sprites: bool,
     animation_graphics_texture: Option<egui::TextureHandle>,
     animation_preview_paused: bool,
     animation_preview_origin: Option<f64>,
@@ -568,6 +754,7 @@ pub(crate) struct RomOverworldEditor {
     direct_tile_rendered_map: Option<usize>,
     direct_tile_texture: Option<egui::TextureHandle>,
     main_path: MainPathLinkForm,
+    main_warp: MainWarpLinkForm,
     search_start: String,
     search_end: String,
     error: Option<String>,
@@ -656,10 +843,24 @@ impl RomOverworldEditor {
                     ^ workspace.paths_revision.rotate_left(43)
                     ^ workspace.layer1_map16_revision.rotate_left(11)
                     ^ workspace.player_starts_revision.rotate_left(53)
+                    ^ workspace.warps_revision.rotate_left(31)
+                    ^ workspace.event_numbers_revision.rotate_left(13)
+                    ^ workspace.level_names_revision.rotate_left(5)
+                    ^ workspace.event_tilemaps_revision.rotate_left(39)
+                    ^ workspace.special_events_revision.rotate_left(57)
+                    ^ workspace.messages_revision.rotate_left(61)
                     ^ workspace.palette_revision.rotate_left(37)
                     ^ workspace.gfx_revision.rotate_left(59)
                     ^ workspace.overworld_settings_revision.rotate_left(17)
                     ^ workspace.event_reveals_revision.rotate_left(47)
+                    ^ workspace.native_sprites_revision.rotate_left(23)
+                    ^ workspace.animation_options_revision.rotate_left(9)
+                    ^ workspace.submap_exanimations_revision.rotate_left(27)
+                    ^ workspace.overworld_music_revision.rotate_left(35)
+                    ^ workspace.gameplay_options_revision.rotate_left(49)
+                    ^ workspace.silent_events_revision.rotate_left(15)
+                    ^ workspace.layer2_event_tiles_revision.rotate_left(3)
+                    ^ workspace.layer2_event_groups_revision.rotate_left(45)
                     ^ 0x4f57_4c32_0000_0000
             },
         )
@@ -940,9 +1141,21 @@ impl RomOverworldEditor {
                         }
                         self.main_submap_palette_editor(ui, stale);
                         self.main_submap_exgfx_bypass_controls(ui, stale);
+                        self.main_submap_layer3_controls(ui, stale);
                         self.main_image_import_controls(ui, stale);
                         self.main_event_reveal_controls(ui, stale);
+                        self.main_special_event_controls(ui, stale);
+                        self.main_layer2_event_tiles_controls(ui, stale);
+                        self.main_silent_events_controls(ui, stale);
+                        self.main_native_sprite_controls(ui, stale);
+                        self.main_warp_link_controls(ui, stale);
                         self.main_player_start_controls(ui, stale);
+                        if let Some(cmd) = self.main_animation_option_controls(ui, stale, catalog) {
+                            path_command = Some(cmd);
+                        }
+                        self.main_submap_exanimation_controls(ui, stale);
+                        self.main_overworld_music_controls(ui, stale);
+                        self.main_overworld_gameplay_options_controls(ui, stale);
                     },
                 );
             });
@@ -955,9 +1168,21 @@ impl RomOverworldEditor {
             }
             self.main_submap_palette_editor(ui, stale);
             self.main_submap_exgfx_bypass_controls(ui, stale);
+            self.main_submap_layer3_controls(ui, stale);
             self.main_image_import_controls(ui, stale);
             self.main_event_reveal_controls(ui, stale);
+            self.main_special_event_controls(ui, stale);
+            self.main_layer2_event_tiles_controls(ui, stale);
+            self.main_silent_events_controls(ui, stale);
+            self.main_native_sprite_controls(ui, stale);
+            self.main_warp_link_controls(ui, stale);
             self.main_player_start_controls(ui, stale);
+            if let Some(cmd) = self.main_animation_option_controls(ui, stale, catalog) {
+                path_command = Some(cmd);
+            }
+            self.main_submap_exanimation_controls(ui, stale);
+            self.main_overworld_music_controls(ui, stale);
+            self.main_overworld_gameplay_options_controls(ui, stale);
         }
         self.main_subeditor_launcher(ui);
         if let Some(command) = self.main_path_link_controls(ui, stale, modified, catalog) {
@@ -1010,21 +1235,67 @@ impl RomOverworldEditor {
     }
 
     fn main_level_node_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
-        egui::CollapsingHeader::new("Level node destination")
+        let selected_tile = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.layer1.tile(self.x, self.y).ok());
+        let selected_level = selected_tile.and_then(vanilla_overworld_level_for_tile);
+        let selected_slot = selected_tile.and_then(|tile| {
+            (0x56..=0x86)
+                .contains(&tile)
+                .then(|| usize::from(tile - 0x56))
+        });
+        let meta_key = selected_tile.map(|t| (self.x, self.y, t));
+        if self.level_meta_loaded != meta_key {
+            self.level_meta_loaded = meta_key;
+            if let Some(level) = selected_level {
+                self.level_node = format!("{level:03X}");
+            }
+            if let Some(slot) = selected_slot
+                && let Some(workspace) = self.main_layer2_workspace.as_ref()
+            {
+                if let Some(events) = workspace.event_numbers.as_ref()
+                    && let Ok(slot_u8) = u8::try_from(slot)
+                {
+                    self.level_event_number = format!("{:02X}", events.get(slot_u8));
+                }
+                if let Some(names) = workspace.level_names.as_ref()
+                    && let Some(entry) =
+                        names.names.iter().find(|n| Some(n.level) == selected_level)
+                {
+                    self.level_name_text = decode_smw_level_name(&entry.tiles);
+                } else {
+                    self.level_name_text.clear();
+                }
+                if let Some(messages) = workspace.messages.as_ref()
+                    && let Some(msg) = messages.get(slot * 2 + self.level_message_slot.min(1))
+                {
+                    self.level_message_text = decode_smw_message_text(&msg.0);
+                } else {
+                    self.level_message_text.clear();
+                }
+            }
+        }
+        let header = match selected_level {
+            Some(level) => format!("Level tile ${level:03X} (node, event & name)"),
+            None => "Level tile settings (node, event & name)".to_owned(),
+        };
+        egui::CollapsingHeader::new(header)
+            .id_salt("main-ow-level-node-controls")
             .default_open(false)
             .show(ui, |ui| {
                 ui.small(
-                    "Select a 16×16 level node on the composed map, enter the level Mario should enter, then apply.",
+                    "Select a 16×16 Layer 1 cell to assign a level node, passed event number, or level name.",
                 );
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Level (hex)");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.level_node)
-                            .desired_width(72.0)
+                            .desired_width(64.0)
                             .hint_text("105"),
                     );
                     if ui
-                        .add_enabled(!stale, egui::Button::new("Apply to selected node"))
+                        .add_enabled(!stale, egui::Button::new("Apply node"))
                         .clicked()
                     {
                         match parse_vanilla_overworld_level_tile(&self.level_node) {
@@ -1036,12 +1307,147 @@ impl RomOverworldEditor {
                                     y: self.y,
                                     tile,
                                 });
+                                self.level_meta_loaded = None;
                             }
                             Err(error) => self.error = Some(error),
                         }
                     }
                 });
-                ui.small("Vanilla level nodes support 000–024 and 101–10C.");
+                if let (Some(level), Some(slot)) = (selected_level, selected_slot) {
+                    if let Ok(slot_u8) = u8::try_from(slot)
+                        && self
+                            .main_layer2_workspace
+                            .as_ref()
+                            .is_some_and(|w| w.event_numbers.is_some())
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Event # (hex)");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.level_event_number)
+                                    .desired_width(48.0)
+                                    .hint_text("00"),
+                            );
+                            if ui
+                                .add_enabled(!stale, egui::Button::new("Apply event"))
+                                .clicked()
+                            {
+                                match level_editor_forms::parse_hex_u8(
+                                    self.level_event_number.trim(),
+                                    "passed event number",
+                                ) {
+                                    Ok(value) => {
+                                        if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                            && workspace
+                                                .event_numbers
+                                                .as_ref()
+                                                .is_some_and(|m| m.get(slot_u8) != value)
+                                        {
+                                            push_main_undo(workspace);
+                                            workspace
+                                                .event_numbers
+                                                .as_mut()
+                                                .expect("checked")
+                                                .set(slot_u8, value);
+                                            workspace.event_numbers_revision =
+                                                workspace.event_numbers_revision.wrapping_add(1);
+                                        }
+                                    }
+                                    Err(error) => self.error = Some(error),
+                                }
+                            }
+                        });
+                    }
+                    if self
+                        .main_layer2_workspace
+                        .as_ref()
+                        .and_then(|w| w.level_names.as_ref())
+                        .is_some_and(|names| names.names.iter().any(|n| n.level == level))
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Name");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.level_name_text)
+                                    .desired_width(148.0)
+                                    .char_limit(lm_overworld::OverworldLevelName::TILE_COUNT),
+                            );
+                            if ui
+                                .add_enabled(!stale, egui::Button::new("Apply name"))
+                                .clicked()
+                            {
+                                let encoded = encode_smw_level_name(&self.level_name_text);
+                                if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                    && let Some(idx) = workspace
+                                        .level_names
+                                        .as_ref()
+                                        .and_then(|t| t.names.iter().position(|n| n.level == level))
+                                    && workspace.level_names.as_ref().expect("checked").names[idx]
+                                        .tiles
+                                        != encoded
+                                {
+                                    push_main_undo(workspace);
+                                    workspace.level_names.as_mut().expect("checked").names[idx]
+                                        .tiles = encoded;
+                                    workspace.level_names_revision =
+                                        workspace.level_names_revision.wrapping_add(1);
+                                    self.level_name_text = decode_smw_level_name(&encoded);
+                                }
+                            }
+                        });
+                    }
+                    let msg_idx = slot * 2 + self.level_message_slot.min(1);
+                    if self
+                        .main_layer2_workspace
+                        .as_ref()
+                        .and_then(|w| w.messages.as_ref())
+                        .is_some_and(|msgs| msg_idx < msgs.len())
+                    {
+                        ui.separator();
+                        let prev_slot = self.level_message_slot;
+                        ui.horizontal(|ui| {
+                            ui.small("Message:");
+                            ui.selectable_value(&mut self.level_message_slot, 0, "Msg 1");
+                            ui.selectable_value(&mut self.level_message_slot, 1, "Msg 2");
+                        });
+                        if self.level_message_slot != prev_slot
+                            && let Some(msg) = self
+                                .main_layer2_workspace
+                                .as_ref()
+                                .and_then(|w| w.messages.as_ref())
+                                .and_then(|msgs| msgs.get(slot * 2 + self.level_message_slot.min(1)))
+                        {
+                            self.level_message_text = decode_smw_message_text(&msg.0);
+                        }
+                        ui.add_enabled(
+                            !stale,
+                            egui::TextEdit::multiline(&mut self.level_message_text)
+                                .desired_rows(4)
+                                .desired_width(240.0)
+                                .font(egui::TextStyle::Monospace),
+                        );
+                        if ui
+                            .add_enabled(!stale, egui::Button::new("Apply message"))
+                            .clicked()
+                        {
+                            let encoded = encode_smw_message_text(&self.level_message_text);
+                            let idx = slot * 2 + self.level_message_slot.min(1);
+                            if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                && workspace
+                                    .messages
+                                    .as_ref()
+                                    .and_then(|m| m.get(idx))
+                                    .is_some_and(|m| m.0 != encoded)
+                            {
+                                push_main_undo(workspace);
+                                workspace.messages.as_mut().expect("checked")[idx].0 = encoded;
+                                workspace.messages_revision =
+                                    workspace.messages_revision.wrapping_add(1);
+                                self.level_message_text = decode_smw_message_text(&encoded);
+                            }
+                        }
+                    }
+                } else {
+                    ui.small("Vanilla level nodes support 000–024 and 101–10C.");
+                }
             });
     }
 
@@ -1428,9 +1834,10 @@ impl RomOverworldEditor {
                         sync_main_gfx_overrides(workspace, map);
                     }
                     let palette_row = self.direct_tile_palette;
+                    let special_world = self.special_world_palette;
                     self.direct_tile_texture =
                         self.main_layer2_workspace.as_ref().and_then(|workspace| {
-                            let palette = active_main_palette(workspace, map);
+                            let palette = active_main_palette(workspace, map, special_world);
                             overworld_editor_render::render_layer2_graphics_texture(
                                 ui.ctx(),
                                 &workspace.assets.graphics,
@@ -1597,6 +2004,10 @@ impl RomOverworldEditor {
                 self.refresh_map16_texture(context);
             }
             let mut window_open = true;
+            let main_stale = self
+                .main_layer2_workspace
+                .as_ref()
+                .is_some_and(|w| w.controller.revision() != revision);
             egui::Window::new(ow_text(catalog, Key::RomOverworldPlayableTitle))
                 .open(&mut window_open)
                 .default_pos([24.0, 24.0])
@@ -1607,6 +2018,11 @@ impl RomOverworldEditor {
                         command = Some(ui_command);
                     }
                 });
+            self.show_native_sprite_property_dialog(
+                context,
+                main_stale || self.transfer_busy(),
+                catalog,
+            );
             close_requested |= !window_open;
         }
         if close_requested {
@@ -2175,14 +2591,30 @@ impl RomOverworldEditor {
     }
 
     fn load_native_sprite_form(&mut self) {
-        let Some(sprite) = self.workspace.as_ref().and_then(|workspace| {
-            workspace
-                .native_sprites
-                .table()
-                .maps
-                .get(self.native_sprite.map)?
-                .get(self.native_sprite.index)
-        }) else {
+        let sprite = self
+            .workspace
+            .as_ref()
+            .and_then(|workspace| {
+                workspace
+                    .native_sprites
+                    .table()
+                    .maps
+                    .get(self.native_sprite.map)?
+                    .get(self.native_sprite.index)
+            })
+            .or_else(|| {
+                self.main_layer2_workspace
+                    .as_ref()
+                    .and_then(|workspace| workspace.native_sprites.as_ref())
+                    .and_then(|sprites| {
+                        sprites
+                            .table()
+                            .maps
+                            .get(self.native_sprite.map)?
+                            .get(self.native_sprite.index)
+                    })
+            });
+        let Some(sprite) = sprite else {
             return;
         };
         self.native_sprite.id = format!("{:02X}", sprite.id);
@@ -2266,16 +2698,35 @@ impl RomOverworldEditor {
             });
         if accepted {
             let result = parse_native_sprite_form(&dialog.form).and_then(|sprite| {
-                self.workspace
-                    .as_mut()
-                    .ok_or_else(|| String::from("workspace is closed"))?
-                    .native_sprites
-                    .apply_edits(&[NativeCustomOverworldSpriteEdit::Replace {
-                        map: dialog.form.map,
-                        index: dialog.form.index,
-                        sprite,
-                    }])
-                    .map_err(|error| error.to_string())
+                if let Some(workspace) = self.workspace.as_mut() {
+                    workspace
+                        .native_sprites
+                        .apply_edits(&[NativeCustomOverworldSpriteEdit::Replace {
+                            map: dialog.form.map,
+                            index: dialog.form.index,
+                            sprite,
+                        }])
+                        .map_err(|error| error.to_string())
+                } else if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+                    let snapshot = snapshot_main_workspace(workspace);
+                    let sprites = workspace
+                        .native_sprites
+                        .as_mut()
+                        .ok_or_else(|| String::from("overworld sprite stream is unavailable"))?;
+                    sprites
+                        .apply_edits(&[NativeCustomOverworldSpriteEdit::Replace {
+                            map: dialog.form.map,
+                            index: dialog.form.index,
+                            sprite,
+                        }])
+                        .map_err(|error| error.to_string())?;
+                    push_main_undo_snapshot(workspace, snapshot);
+                    workspace.native_sprites_revision =
+                        workspace.native_sprites_revision.wrapping_add(1);
+                    Ok(())
+                } else {
+                    Err(String::from("workspace is closed"))
+                }
             });
             match result {
                 Ok(()) => {
@@ -2542,6 +2993,21 @@ impl RomOverworldEditor {
                 self.composed_zoom = 1.0;
             }
             ui.add(egui::Slider::new(&mut self.composed_zoom, 0.5..=3.0).text("Zoom"));
+            if ui
+                .add_enabled(!self.transfer_busy(), egui::Button::new("Export PNG…"))
+                .on_hover_text("Export the current overworld view (256x224 viewport or 512x512 full map) as PNG")
+                .clicked()
+                && let Some(path) = crate::dialogs::choose_overworld_image_save_path(self.composed_map)
+            {
+                match self.render_main_overworld_png().and_then(|bytes| {
+                    let target = crate::persistence_worker::PersistenceTarget::save_as(path)?;
+                    self.transfer_persistence
+                        .start(self.composed_map as u64, target, bytes)
+                }) {
+                    Ok(()) => {}
+                    Err(error) => self.error = Some(error),
+                }
+            }
         });
         ui.horizontal_wrapped(|ui| {
             let mut show_l1 = !self.hide_layer1;
@@ -2550,6 +3016,7 @@ impl RomOverworldEditor {
             let mut show_levels = !self.hide_levels;
             let mut show_starts = !self.hide_starts;
             let mut show_warps = !self.hide_warps;
+            let mut show_sprites = !self.hide_sprites;
             if ui.checkbox(&mut show_l1, "L1").changed() {
                 self.hide_layer1 = !show_l1;
                 self.rendered_key = None;
@@ -2589,9 +3056,23 @@ impl RomOverworldEditor {
             if ui.checkbox(&mut show_warps, "Warps").changed() {
                 self.hide_warps = !show_warps;
             }
+            if ui.checkbox(&mut show_sprites, "Sprites").changed() {
+                self.hide_sprites = !show_sprites;
+            }
+            if ui
+                .selectable_label(self.special_world_palette, "Special World")
+                .on_hover_text("View & edit with Special World passed overworld palette (vanilla +0x35A or custom slots 7–13)")
+                .clicked()
+            {
+                self.special_world_palette = !self.special_world_palette;
+                self.rendered_key = None;
+                self.raw_rendered_key = None;
+                self.map16_rendered_key = None;
+                self.direct_tile_rendered_map = None;
+            }
             ui.separator();
             let anim_label = if self.animation_preview_paused {
-                "Play 15fps"
+                "Play"
             } else {
                 "Pause"
             };
@@ -2604,6 +3085,30 @@ impl RomOverworldEditor {
                 self.animation_preview_origin = None;
                 self.rendered_key = None;
             }
+            egui::ComboBox::from_id_salt("main-ow-anim-rate")
+                .width(56.0)
+                .selected_text(match self.animation_preview_rate {
+                    OverworldAnimationRate::Fps7_5 => "7.5fps",
+                    OverworldAnimationRate::Fps15 => "15fps",
+                    OverworldAnimationRate::Fps30 => "30fps",
+                    OverworldAnimationRate::Fps60 => "60fps",
+                })
+                .show_ui(ui, |ui| {
+                    for (rate, label) in [
+                        (OverworldAnimationRate::Fps7_5, "7.5 fps"),
+                        (OverworldAnimationRate::Fps15, "15 fps"),
+                        (OverworldAnimationRate::Fps30, "30 fps"),
+                        (OverworldAnimationRate::Fps60, "60 fps"),
+                    ] {
+                        if ui
+                            .selectable_value(&mut self.animation_preview_rate, rate, label)
+                            .changed()
+                        {
+                            self.animation_preview_origin = None;
+                            self.rendered_key = None;
+                        }
+                    }
+                });
             ui.separator();
             ui.selectable_value(
                 &mut self.paint_tool,
@@ -2634,6 +3139,10 @@ impl RomOverworldEditor {
                 .on_hover_text(
                     "Select region to Copy (Cmd/Ctrl+C), Cut (X), Paste (V), or Flip (H/V)",
                 );
+            ui.selectable_value(&mut self.paint_tool, MapPaintTool::NativeSprite, "Sprites")
+                .on_hover_text(
+                    "Select/drag/marquee overworld sprites, right-drag duplicate, Alt+RMB properties, Del remove",
+                );
             ui.separator();
             ui.label(ow_text(catalog, Key::RomOverworldTileWord));
             ui.add(
@@ -2652,6 +3161,10 @@ impl RomOverworldEditor {
                 MapPaintTool::RouteDestination,
                 ow_text(catalog, Key::RomOverworldToolRouteDestination),
             );
+            ui.selectable_value(&mut self.paint_tool, MapPaintTool::WarpSource, "Warp src")
+                .on_hover_text("Click a star/pipe tile to set the selected warp link source");
+            ui.selectable_value(&mut self.paint_tool, MapPaintTool::WarpDestination, "Warp dst")
+                .on_hover_text("Click a 16x16 tile to set the selected warp link destination");
             ui.selectable_value(&mut self.paint_tool, MapPaintTool::EventReveal, "Event dst")
                 .on_hover_text(
                     "Click canvas to move the selected event reveal 6x6 destination anchor",
@@ -2749,11 +3262,15 @@ impl RomOverworldEditor {
         let primary_dragged = response.dragged_by(egui::PointerButton::Primary);
         let primary_stopped = response.drag_stopped_by(egui::PointerButton::Primary);
         let secondary_clicked = response.secondary_clicked();
+        let secondary_started = response.drag_started_by(egui::PointerButton::Secondary);
+        let secondary_stopped = response.drag_stopped_by(egui::PointerButton::Secondary);
         let interacted = primary_clicked
             || primary_started
             || primary_dragged
             || primary_stopped
-            || secondary_clicked;
+            || secondary_clicked
+            || secondary_started
+            || secondary_stopped;
         let mut action = None;
         if interacted
             && let Some(position) = response.interact_pointer_pos()
@@ -2768,7 +3285,7 @@ impl RomOverworldEditor {
             self.y = y;
             self.loaded = None;
             let sample_modifier = ui.input(|input| input.modifiers.ctrl || input.modifiers.command);
-            let sample = secondary_clicked
+            let sample = (secondary_clicked && self.paint_tool != MapPaintTool::NativeSprite)
                 || paint_tool_samples_tile(self.paint_tool, primary_clicked, sample_modifier);
             if sample {
                 self.load_main_layer2_tile();
@@ -2888,6 +3405,25 @@ impl RomOverworldEditor {
                             self.main_path.one_way = false;
                         }
                     }
+                    MapPaintTool::WarpSource if !stale && primary_clicked => {
+                        let tx = (raw_storage.0 % 64) / 2;
+                        let ty = (raw_storage.1 % 64) / 2;
+                        if let Some(ep) = encode_warp_source_endpoint(self.composed_map, tx, ty) {
+                            self.main_warp.source_vertical = format!("{:04X}", ep.packed_vertical);
+                            self.main_warp.source_horizontal =
+                                format!("{:04X}", ep.horizontal_tile);
+                        }
+                    }
+                    MapPaintTool::WarpDestination if !stale && primary_clicked => {
+                        let tx = (raw_storage.0 % 64) / 2;
+                        let ty = (raw_storage.1 % 64) / 2;
+                        if let Some(ep) = encode_warp_dest_endpoint(self.composed_map, tx, ty) {
+                            self.main_warp.destination_vertical =
+                                format!("{:04X}", ep.packed_vertical);
+                            self.main_warp.destination_horizontal =
+                                format!("{:04X}", ep.horizontal_tile);
+                        }
+                    }
                     MapPaintTool::EventReveal if !stale && primary_clicked => {
                         let ev_x = u8::try_from(raw_storage.0 % 64).unwrap_or(0);
                         let ev_y = if raw_storage.0 >= 64 {
@@ -2911,10 +3447,229 @@ impl RomOverworldEditor {
                             }
                         }
                     }
+                    MapPaintTool::NativeSprite if !stale => {
+                        let map = self.composed_map.min(6);
+                        if self.native_sprite.map != map {
+                            self.native_sprite.map = map;
+                            self.native_sprite_selection.clear();
+                            self.native_sprite_drag = None;
+                            self.native_sprite_marquee = None;
+                        }
+                        let local_px = ((raw_storage.0 % 64) * 8, (raw_storage.1 % 64) * 8);
+                        let alt = ui.input(|input| input.modifiers.alt);
+                        if secondary_clicked || secondary_started {
+                            let hit = self.main_sprite_hit_test(map, local_px);
+                            match native_sprite_secondary_action(
+                                alt,
+                                hit,
+                                !self.native_sprite_selection.is_empty(),
+                            ) {
+                                Some(NativeSpriteSecondaryAction::EditProperties(index)) => {
+                                    self.native_sprite.map = map;
+                                    self.native_sprite.index = index;
+                                    self.load_native_sprite_form();
+                                    self.native_sprite_property_dialog =
+                                        Some(NativeSpritePropertyDialog {
+                                            form: self.native_sprite.clone(),
+                                        });
+                                }
+                                Some(NativeSpriteSecondaryAction::DuplicateSelection) => {
+                                    if secondary_started {
+                                        self.native_sprite_drag = Some(NativeSpriteDrag {
+                                            map,
+                                            anchor: local_px,
+                                            selected: self
+                                                .native_sprite_selection
+                                                .iter()
+                                                .copied()
+                                                .collect(),
+                                            kind: NativeSpriteDragKind::Duplicate,
+                                        });
+                                    } else {
+                                        let drag = NativeSpriteDrag {
+                                            map,
+                                            anchor: local_px,
+                                            selected: self
+                                                .native_sprite_selection
+                                                .iter()
+                                                .copied()
+                                                .collect(),
+                                            kind: NativeSpriteDragKind::Duplicate,
+                                        };
+                                        if let Err(error) =
+                                            self.finish_main_sprite_drag(&drag, local_px)
+                                        {
+                                            self.error = Some(error);
+                                        }
+                                    }
+                                }
+                                None => {}
+                            }
+                        } else if secondary_stopped {
+                            if let Some(drag) = self.native_sprite_drag.take()
+                                && drag.kind == NativeSpriteDragKind::Duplicate
+                                && let Err(error) = self.finish_main_sprite_drag(&drag, local_px)
+                            {
+                                self.error = Some(error);
+                            }
+                        } else if primary_clicked {
+                            let hit = self.main_sprite_hit_test(map, local_px);
+                            if sample_modifier {
+                                if let Some(index) = hit {
+                                    toggle_native_sprite_selection(
+                                        &mut self.native_sprite_selection,
+                                        index,
+                                    );
+                                    self.native_sprite.index = index;
+                                    self.load_native_sprite_form();
+                                }
+                            } else if let Some(index) = hit {
+                                self.native_sprite_selection.clear();
+                                self.native_sprite_selection.insert(index);
+                                self.native_sprite.index = index;
+                                self.load_native_sprite_form();
+                            } else {
+                                self.native_sprite_selection.clear();
+                            }
+                        } else if primary_started {
+                            let start_px = ui
+                                .input(|input| input.pointer.press_origin())
+                                .and_then(|origin| pick_storage_tile(response.rect, origin))
+                                .map(|(sx, sy)| ((sx % 64) * 8, (sy % 64) * 8))
+                                .unwrap_or(local_px);
+                            if let Some(hit) = self.main_sprite_hit_test(map, start_px) {
+                                if !self.native_sprite_selection.contains(&hit) {
+                                    if !sample_modifier {
+                                        self.native_sprite_selection.clear();
+                                    }
+                                    self.native_sprite_selection.insert(hit);
+                                }
+                                self.native_sprite.index = hit;
+                                self.load_native_sprite_form();
+                                self.native_sprite_drag = Some(NativeSpriteDrag {
+                                    map,
+                                    anchor: start_px,
+                                    selected: self
+                                        .native_sprite_selection
+                                        .iter()
+                                        .copied()
+                                        .collect(),
+                                    kind: NativeSpriteDragKind::Move,
+                                });
+                            } else {
+                                let baseline = if sample_modifier {
+                                    self.native_sprite_selection.clone()
+                                } else {
+                                    self.native_sprite_selection.clear();
+                                    BTreeSet::new()
+                                };
+                                self.native_sprite_marquee = Some(NativeSpriteMarquee {
+                                    map,
+                                    anchor: start_px,
+                                    baseline,
+                                    current: local_px,
+                                });
+                            }
+                        } else if primary_dragged {
+                            if let Some(marquee) = self.native_sprite_marquee.as_mut() {
+                                marquee.current = local_px;
+                                let rect = inclusive_canvas_rect(marquee.anchor, marquee.current);
+                                let mut next = marquee.baseline.clone();
+                                if let Some(records) = self
+                                    .main_layer2_workspace
+                                    .as_ref()
+                                    .and_then(|w| w.native_sprites.as_ref())
+                                    .and_then(|s| s.table().maps.get(map))
+                                {
+                                    for (idx, sprite) in records.iter().enumerate() {
+                                        let sx = usize::from(sprite.x & 0x01ff);
+                                        let sy = usize::from(sprite.y & 0x01ff);
+                                        if sx + 16 > rect.0
+                                            && sx <= rect.2
+                                            && sy + 16 > rect.1
+                                            && sy <= rect.3
+                                        {
+                                            next.insert(idx);
+                                        }
+                                    }
+                                }
+                                self.native_sprite_selection = next;
+                            }
+                        } else if primary_stopped {
+                            self.native_sprite_marquee = None;
+                            if let Some(drag) = self.native_sprite_drag.take()
+                                && drag.kind == NativeSpriteDragKind::Move
+                                && let Err(error) = self.finish_main_sprite_drag(&drag, local_px)
+                            {
+                                self.error = Some(error);
+                            }
+                        }
+                    }
+                    MapPaintTool::SpecialEventReveal if !stale && primary_clicked => {
+                        let ev_x = u8::try_from(raw_storage.0 % 64).unwrap_or(0);
+                        let ev_y = if raw_storage.0 >= 64 {
+                            u8::try_from(raw_storage.1 + 64).unwrap_or(64)
+                        } else {
+                            u8::try_from(raw_storage.1).unwrap_or(0)
+                        };
+                        if let Some(packed) =
+                            lm_overworld::encode_main_overworld_event_tile_index(ev_x, ev_y)
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                            && let Some(table) = workspace.special_events.as_ref()
+                            && self.selected_special_event < table.reveals.len()
+                        {
+                            let dest = packed << 1;
+                            if table.reveals[self.selected_special_event].destination_tile != dest {
+                                push_main_undo(workspace);
+                                let table = workspace.special_events.as_mut().expect("checked");
+                                table.reveals[self.selected_special_event].destination_tile = dest;
+                                workspace.special_events_revision =
+                                    workspace.special_events_revision.wrapping_add(1);
+                            }
+                        }
+                    }
+                    MapPaintTool::Layer2EventTile if !stale && primary_clicked => {
+                        if let Some(dest_offset) =
+                            lm_profile::layer2_canvas_to_dest_offset(raw_storage.0, raw_storage.1)
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                            && let Some(buffer) = workspace.layer2_event_tiles.as_ref()
+                            && let Some(groups) = workspace.layer2_event_groups.as_ref()
+                            && self.l2_event_active_event < groups.events.len()
+                        {
+                            let source_offset = selected_l2_event_source_offset(
+                                buffer,
+                                self.l2_event_use_2x2,
+                                self.l2_event_block_index,
+                            );
+                            let placement = lm_profile::OverworldLayer2EventPlacement {
+                                source_offset,
+                                dest_offset,
+                            };
+                            if placement.validate().is_ok()
+                                && groups.total_placements()
+                                    < lm_profile::OVERWORLD_L2_EVENT_MAX_PLACEMENTS
+                            {
+                                push_main_undo(workspace);
+                                workspace
+                                    .layer2_event_groups
+                                    .as_mut()
+                                    .expect("checked")
+                                    .events[self.l2_event_active_event]
+                                    .push(placement);
+                                workspace.layer2_event_groups_revision =
+                                    workspace.layer2_event_groups_revision.wrapping_add(1);
+                                self.rendered_key = None;
+                            }
+                        }
+                    }
                     MapPaintTool::NativeSprite
                     | MapPaintTool::RouteSource
                     | MapPaintTool::RouteDestination
+                    | MapPaintTool::WarpSource
+                    | MapPaintTool::WarpDestination
                     | MapPaintTool::EventReveal
+                    | MapPaintTool::SpecialEventReveal
+                    | MapPaintTool::Layer2EventTile
                     | MapPaintTool::Brush
                     | MapPaintTool::Rectangle
                     | MapPaintTool::Fill
@@ -3175,29 +3930,60 @@ impl RomOverworldEditor {
                 .as_ref()
                 .and_then(|w| w.warps.as_ref())
         {
-            for link in &warps.links {
+            let font = egui::FontId::monospace((8.0 * scale_x.min(scale_y)).clamp(7.0, 11.0));
+            for (index, link) in warps.links.iter().enumerate() {
+                let selected = index == self.main_warp.index;
                 let src = decode_warp_source_pixel(link.source)
                     .and_then(|(sub, wx, wy)| world_pixel_pos(sub == self.composed_map, wx, wy));
                 let dst = decode_warp_dest_pixel(link.destination)
                     .and_then(|(sub, wx, wy)| world_pixel_pos(sub == self.composed_map, wx, wy));
+                let line_color = if selected {
+                    egui::Color32::WHITE
+                } else {
+                    egui::Color32::from_rgb(255, 190, 50)
+                };
                 if let (Some(s), Some(d)) = (src, dst) {
                     painter.line_segment(
                         [s, d],
-                        egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 190, 50)),
+                        egui::Stroke::new(if selected { 2.5 } else { 1.5 }, line_color),
                     );
                 }
                 for (pos, fill) in [
-                    (src, egui::Color32::from_rgb(255, 190, 50)),
-                    (dst, egui::Color32::from_rgb(255, 120, 40)),
+                    (
+                        src,
+                        if selected {
+                            egui::Color32::from_rgb(255, 240, 90)
+                        } else {
+                            egui::Color32::from_rgb(255, 190, 50)
+                        },
+                    ),
+                    (
+                        dst,
+                        if selected {
+                            egui::Color32::from_rgb(255, 140, 40)
+                        } else {
+                            egui::Color32::from_rgb(220, 110, 40)
+                        },
+                    ),
                 ] {
                     if let Some(pos) = pos {
-                        painter.circle_filled(pos, 4.5, fill);
+                        let r = if selected { 6.0 } else { 4.5 };
+                        painter.circle_filled(pos, r, fill);
                         painter.circle_stroke(
                             pos,
-                            5.5,
+                            r + 1.0,
                             egui::Stroke::new(1.5, egui::Color32::BLACK),
                         );
                     }
+                }
+                if selected && let Some(pos) = src.or(dst) {
+                    painter.text(
+                        pos + egui::vec2(8.0, -8.0),
+                        egui::Align2::LEFT_BOTTOM,
+                        format!("W{index:02X}"),
+                        font.clone(),
+                        egui::Color32::WHITE,
+                    );
                 }
             }
         }
@@ -3290,6 +4076,189 @@ impl RomOverworldEditor {
                 }
             }
         }
+        if (self.show_event_reveal_overlays || self.paint_tool == MapPaintTool::SpecialEventReveal)
+            && let Some(specials) = self
+                .main_layer2_workspace
+                .as_ref()
+                .and_then(|w| w.special_events.as_ref())
+        {
+            let font = egui::FontId::monospace((8.5 * scale_x.min(scale_y)).clamp(7.0, 12.0));
+            for (index, reveal) in specials.reveals.iter().enumerate() {
+                let Some((ex, ey)) = lm_overworld::decode_main_overworld_event_tile_index(
+                    reveal.destination_tile >> 1,
+                ) else {
+                    continue;
+                };
+                let same_plane = (self.composed_map == 0) == (ey < 64);
+                let Some(top_left) =
+                    world_pixel_pos(same_plane, usize::from(ex) * 8, usize::from(ey % 64) * 8)
+                else {
+                    continue;
+                };
+                let rect =
+                    egui::Rect::from_min_size(top_left, egui::vec2(16.0 * scale_x, 16.0 * scale_y));
+                if !playfield.intersects(rect) {
+                    continue;
+                }
+                let selected = index == self.selected_special_event;
+                let stroke = if selected {
+                    egui::Stroke::new(2.0, egui::Color32::from_rgb(80, 255, 190))
+                } else {
+                    egui::Stroke::new(
+                        1.0,
+                        egui::Color32::from_rgba_unmultiplied(80, 230, 180, 150),
+                    )
+                };
+                painter.rect_stroke(rect, 2.0, stroke, egui::StrokeKind::Inside);
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    format!("S{index:02X}"),
+                    font.clone(),
+                    if selected {
+                        egui::Color32::WHITE
+                    } else {
+                        egui::Color32::from_rgba_unmultiplied(150, 255, 220, 200)
+                    },
+                );
+            }
+        }
+        if (self.show_event_reveal_overlays || self.paint_tool == MapPaintTool::Layer2EventTile)
+            && let Some(workspace) = self.main_layer2_workspace.as_ref()
+            && let Some(groups) = workspace.layer2_event_groups.as_ref()
+            && let Some(buffer) = workspace.layer2_event_tiles.as_ref()
+            && let Some(placements) = groups.events.get(self.l2_event_active_event)
+        {
+            let font = egui::FontId::monospace((8.0 * scale_x.min(scale_y)).clamp(7.0, 11.0));
+            for (idx, placement) in placements.iter().enumerate() {
+                let Some((cx, cy)) =
+                    lm_profile::layer2_dest_offset_to_canvas(placement.dest_offset)
+                else {
+                    continue;
+                };
+                let same_plane = (self.composed_map == 0) == (cx < 64);
+                let Some(top_left) = world_pixel_pos(same_plane, (cx % 64) * 8, cy * 8) else {
+                    continue;
+                };
+                let dim_px = (buffer.block_dimension(placement.source_offset) * 8) as f32;
+                let rect = egui::Rect::from_min_size(
+                    top_left,
+                    egui::vec2(dim_px * scale_x, dim_px * scale_y),
+                );
+                if !playfield.intersects(rect) {
+                    continue;
+                }
+                painter.rect_stroke(
+                    rect,
+                    1.0,
+                    egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 190, 60)),
+                    egui::StrokeKind::Inside,
+                );
+                painter.text(
+                    rect.min + egui::vec2(3.0, 2.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("E{:02X}#{idx}", self.l2_event_active_event),
+                    font.clone(),
+                    egui::Color32::from_rgb(255, 235, 150),
+                );
+            }
+        }
+        if self.show_event_reveal_overlays
+            && let Some(buffers) = self
+                .main_layer2_workspace
+                .as_ref()
+                .and_then(|w| w.event_tilemaps.as_ref())
+        {
+            let l1_plane_x = if state.overworld_submap == 0 { 0 } else { 32 };
+            let font = egui::FontId::monospace((8.0 * scale_x.min(scale_y)).clamp(7.0, 11.0));
+            for ly in 0..32 {
+                for lx in 0..32 {
+                    if let Some(cell) = layer1_cell_index(l1_plane_x + lx, ly) {
+                        let ev = buffers.primary_bytes()[cell];
+                        if ev != 0
+                            && let Some(pos) = world_pixel_pos(true, lx * 16 + 2, ly * 16 + 2)
+                            && playfield.contains(pos)
+                        {
+                            painter.text(
+                                pos,
+                                egui::Align2::LEFT_TOP,
+                                format!("e{ev:02X}"),
+                                font.clone(),
+                                egui::Color32::from_rgb(255, 235, 120),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if !self.hide_sprites
+            && let Some(records) = self
+                .main_layer2_workspace
+                .as_ref()
+                .and_then(|w| w.native_sprites.as_ref())
+                .and_then(|s| s.table().maps.get(self.composed_map))
+        {
+            let font = egui::FontId::monospace((8.5 * scale_x.min(scale_y)).clamp(7.0, 12.0));
+            for (index, sprite) in records.iter().enumerate() {
+                let wx = usize::from(sprite.x & 0x01ff);
+                let wy = usize::from(sprite.y & 0x01ff);
+                let Some(top_left) = world_pixel_pos(true, wx, wy) else {
+                    continue;
+                };
+                let rect =
+                    egui::Rect::from_min_size(top_left, egui::vec2(16.0 * scale_x, 16.0 * scale_y));
+                if !playfield.intersects(rect) {
+                    continue;
+                }
+                let selected = self.paint_tool == MapPaintTool::NativeSprite
+                    && self.native_sprite.map == self.composed_map
+                    && self.native_sprite_selection.contains(&index);
+                let (fill, stroke) = if selected {
+                    (
+                        egui::Color32::from_rgba_unmultiplied(255, 220, 40, 96),
+                        egui::Stroke::new(2.0, egui::Color32::YELLOW),
+                    )
+                } else {
+                    (
+                        egui::Color32::from_rgba_unmultiplied(40, 210, 190, 72),
+                        egui::Stroke::new(1.5, egui::Color32::from_rgb(80, 245, 225)),
+                    )
+                };
+                painter.rect_filled(rect, 2.0, fill);
+                painter.rect_stroke(rect, 2.0, stroke, egui::StrokeKind::Inside);
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    format!("{:02X}", sprite.id),
+                    font.clone(),
+                    egui::Color32::WHITE,
+                );
+            }
+            if self.paint_tool == MapPaintTool::NativeSprite
+                && let Some(marquee) = self
+                    .native_sprite_marquee
+                    .as_ref()
+                    .filter(|m| m.map == self.composed_map)
+            {
+                let (x0, y0, x1, y1) = inclusive_canvas_rect(marquee.anchor, marquee.current);
+                if let (Some(p0), Some(p1)) =
+                    (world_pixel_pos(true, x0, y0), world_pixel_pos(true, x1, y1))
+                {
+                    let rect = egui::Rect::from_two_pos(p0, p1);
+                    painter.rect_filled(
+                        rect,
+                        0.0,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                    );
+                    painter.rect_stroke(
+                        rect,
+                        0.0,
+                        egui::Stroke::new(1.5, egui::Color32::WHITE),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+        }
         if !self.hide_routes
             && let Ok(link) = self.main_path.parse()
         {
@@ -3324,6 +4293,15 @@ impl RomOverworldEditor {
         {
             if let Some(level) = vanilla_overworld_level_for_tile(tile) {
                 status_extra.push_str(&format!(" · Level {level:03X}"));
+                if let Some(names) = workspace.level_names.as_ref()
+                    && let Some(entry) = names.names.iter().find(|n| n.level == level)
+                {
+                    let trimmed = decode_smw_level_name(&entry.tiles);
+                    let trimmed = trimmed.trim();
+                    if !trimmed.is_empty() {
+                        status_extra.push_str(&format!(" \"{trimmed}\""));
+                    }
+                }
                 if let Some(events) = workspace.event_numbers.as_ref()
                     && tile >= 0x56
                     && let Ok(slot) = u8::try_from(tile - 0x56)
@@ -3343,7 +4321,7 @@ impl RomOverworldEditor {
             status_extra.push_str(&format!(" · Clip {}×{}", clip.width, clip.height));
         }
         ui.small(format!(
-            "Submap {:02X} · cam {:03},{:03} · cell {:03},{:02}{status_extra} · keys: 1-6 tools, L layer, G grid, H/V flip, Space anim, RMB pick",
+            "Submap {:02X} · cam {:03},{:03} · cell {:03},{:02}{status_extra} · keys: 1-7 tools, L layer, G grid, H/V flip, Space anim, RMB pick",
             state.overworld_submap, state.camera_x, state.camera_y, self.x, self.y
         ));
     }
@@ -3742,7 +4720,11 @@ impl RomOverworldEditor {
                 | MapPaintTool::NativeSprite
                 | MapPaintTool::RouteSource
                 | MapPaintTool::RouteDestination
-                | MapPaintTool::EventReveal => {}
+                | MapPaintTool::WarpSource
+                | MapPaintTool::WarpDestination
+                | MapPaintTool::EventReveal
+                | MapPaintTool::SpecialEventReveal
+                | MapPaintTool::Layer2EventTile => {}
             }
         }
         if let Some((drag, destination)) = native_sprite_group_destination
@@ -4021,12 +5003,59 @@ impl RomOverworldEditor {
         }
     }
 
+    fn render_main_overworld_png(&mut self) -> Result<Vec<u8>, String> {
+        let map = self.composed_map;
+        if let Some(workspace) = self.main_layer2_workspace.as_mut()
+            && workspace.active_vram_submap != map
+        {
+            sync_main_gfx_overrides(workspace, map);
+        }
+        let workspace = self
+            .main_layer2_workspace
+            .as_ref()
+            .ok_or("playable main-overworld workspace is closed")?;
+        let options = self.composed_render_options();
+        let palette = active_main_palette(workspace, map, self.special_world_palette);
+        let preview_limit = self
+            .preview_event_reveals_up_to
+            .then_some(self.selected_event_reveal + 1);
+        let effective_layer1 = effective_main_layer1(workspace, preview_limit);
+        let effective_layer2 = effective_main_layer2(workspace, preview_limit);
+        let canvas = if self.composed_main_overview {
+            let plane_x = if map == 0 { 0 } else { 512 };
+            overworld_editor_render::render_full_plane_overworld_canvas(
+                effective_layer2.as_ref(),
+                effective_layer1.as_ref(),
+                &workspace.layer1_map16,
+                &palette,
+                &workspace.assets,
+                plane_x,
+                options,
+            )?
+        } else {
+            let state = composed_overworld_state(
+                map,
+                (self.composed_main_camera_x, self.composed_main_camera_y),
+            );
+            overworld_editor_render::render_composed_overworld_viewport_canvas(
+                effective_layer2.as_ref(),
+                effective_layer1.as_ref(),
+                &workspace.layer1_map16,
+                &palette,
+                &workspace.assets,
+                state,
+                options,
+            )?
+        };
+        lm_render::encode_png(&canvas).map_err(|error| error.to_string())
+    }
+
     fn composed_render_options(&self) -> overworld_editor_render::ComposedOverworldRenderOptions {
         overworld_editor_render::ComposedOverworldRenderOptions {
             show_layer1: !self.hide_layer1,
             show_layer2: !self.hide_layer2,
             show_layer3_border: !self.hide_layer3_border,
-            show_event_tiles: self.show_event_tiles,
+            show_event_tiles: self.show_event_tiles || self.preview_event_reveals_up_to,
             submap: self.composed_map,
             animation_substeps: (!self.animation_preview_paused).then_some(
                 self.animation_preview_tick
@@ -4047,21 +5076,38 @@ impl RomOverworldEditor {
         };
         let options = self.composed_render_options();
         let anim_flag = usize::from(options.animation_substeps.is_some()) << 29;
+        let special_flag = usize::from(self.special_world_palette) << 30;
         let render_view = if self.composed_main_overview {
-            anim_flag | (1 << 28) | (self.composed_map << 20) | (options.bits() << 16)
+            special_flag
+                | anim_flag
+                | (1 << 28)
+                | (self.composed_map << 20)
+                | (options.bits() << 16)
         } else {
-            anim_flag
+            special_flag
+                | anim_flag
                 | (self.composed_map << 20)
                 | (options.bits() << 16)
                 | ((self.composed_main_camera_x & 0xff) << 8)
                 | (self.composed_main_camera_y & 0xff)
         };
+        let preview_limit = self
+            .preview_event_reveals_up_to
+            .then_some(self.selected_event_reveal + 1);
         let edit_tag = workspace.controller.edit_revision()
             ^ workspace.layer1_revision.rotate_left(32)
             ^ workspace.layer1_map16_revision.rotate_left(13)
             ^ workspace.palette_revision.rotate_left(25)
             ^ workspace.gfx_revision.rotate_left(53)
             ^ workspace.overworld_settings_revision.rotate_left(17)
+            ^ workspace.animation_options_revision.rotate_left(9)
+            ^ workspace.submap_exanimations_revision.rotate_left(27)
+            ^ workspace.silent_events_revision.rotate_left(19)
+            ^ workspace.layer2_event_tiles_revision.rotate_left(3)
+            ^ workspace.layer2_event_groups_revision.rotate_left(45)
+            ^ workspace.event_reveals_revision.rotate_left(47)
+            ^ workspace.special_events_revision.rotate_left(57)
+            ^ (preview_limit.unwrap_or(0) as u64).rotate_left(5)
             ^ (options.animation_substeps.unwrap_or(0) as u64).rotate_left(41)
             ^ ((self.composed_main_camera_x as u64) << 48)
             ^ ((self.composed_main_camera_y as u64) << 16);
@@ -4073,13 +5119,15 @@ impl RomOverworldEditor {
             self.composed_map,
             (self.composed_main_camera_x, self.composed_main_camera_y),
         );
-        let palette = active_main_palette(workspace, self.composed_map);
+        let palette = active_main_palette(workspace, self.composed_map, self.special_world_palette);
+        let effective_layer1 = effective_main_layer1(workspace, preview_limit);
+        let effective_layer2 = effective_main_layer2(workspace, preview_limit);
         let rendered = if self.composed_main_overview {
             let plane_x = if self.composed_map == 0 { 0 } else { 512 };
             overworld_editor_render::render_full_plane_overworld_texture(
                 context,
-                workspace.controller.layer(),
-                &workspace.layer1,
+                effective_layer2.as_ref(),
+                effective_layer1.as_ref(),
                 &workspace.layer1_map16,
                 &palette,
                 &workspace.assets,
@@ -4089,8 +5137,8 @@ impl RomOverworldEditor {
         } else {
             overworld_editor_render::render_layer_texture(
                 context,
-                workspace.controller.layer(),
-                &workspace.layer1,
+                effective_layer2.as_ref(),
+                effective_layer1.as_ref(),
                 &workspace.layer1_map16,
                 &palette,
                 &workspace.assets,
@@ -4127,12 +5175,12 @@ impl RomOverworldEditor {
                 ^ workspace.palette_revision.rotate_left(31)
                 ^ workspace.gfx_revision.rotate_left(53)
                 ^ workspace.overworld_settings_revision.rotate_left(17),
-            self.composed_map,
+            self.composed_map | (usize::from(self.special_world_palette) << 8),
         );
         if self.raw_rendered_key == Some(key) {
             return;
         }
-        let palette = active_main_palette(workspace, self.composed_map);
+        let palette = active_main_palette(workspace, self.composed_map, self.special_world_palette);
         match overworld_editor_render::render_raw_layer2_texture(
             context,
             workspace.controller.layer(),
@@ -4176,7 +5224,11 @@ impl RomOverworldEditor {
         let key = (
             revision,
             self.map16_page,
-            if is_main { self.composed_map } else { 0 },
+            if is_main {
+                self.composed_map | (usize::from(self.special_world_palette) << 8)
+            } else {
+                0
+            },
         );
         if self.map16_rendered_key == Some(key) {
             return;
@@ -4206,7 +5258,8 @@ impl RomOverworldEditor {
                 self.map16_rendered_key = Some(key);
                 return;
             };
-            let palette = active_main_palette(workspace, self.composed_map);
+            let palette =
+                active_main_palette(workspace, self.composed_map, self.special_world_palette);
             (
                 page.clone(),
                 workspace.assets.graphics.clone(),
@@ -4637,9 +5690,68 @@ impl RomOverworldEditor {
                 workspace.player_starts = previous.player_starts;
                 workspace.player_starts_revision = workspace.player_starts_revision.wrapping_add(1);
             }
-            if workspace.palette_overrides != previous.palette_overrides {
+            if workspace.warps != previous.warps {
+                workspace.warps = previous.warps;
+                workspace.warps_revision = workspace.warps_revision.wrapping_add(1);
+                let max_warp = workspace
+                    .warps
+                    .as_ref()
+                    .map_or(0, |w| w.links.len().saturating_sub(1));
+                self.main_warp.index = self.main_warp.index.min(max_warp);
+                self.main_warp.loaded = None;
+            }
+            if workspace.event_numbers != previous.event_numbers {
+                workspace.event_numbers = previous.event_numbers;
+                workspace.event_numbers_revision = workspace.event_numbers_revision.wrapping_add(1);
+                self.level_meta_loaded = None;
+            }
+            if workspace.level_names != previous.level_names {
+                workspace.level_names = previous.level_names;
+                workspace.level_names_revision = workspace.level_names_revision.wrapping_add(1);
+                self.level_meta_loaded = None;
+            }
+            if workspace.event_tilemaps != previous.event_tilemaps {
+                workspace.event_tilemaps = previous.event_tilemaps;
+                workspace.event_tilemaps_revision =
+                    workspace.event_tilemaps_revision.wrapping_add(1);
+                self.event_cell_loaded = None;
+            }
+            if workspace.special_events != previous.special_events {
+                workspace.special_events = previous.special_events;
+                workspace.special_events_revision =
+                    workspace.special_events_revision.wrapping_add(1);
+                self.special_event_loaded = None;
+            }
+            if workspace.messages != previous.messages {
+                workspace.messages = previous.messages;
+                workspace.messages_revision = workspace.messages_revision.wrapping_add(1);
+                self.level_meta_loaded = None;
+            }
+            if workspace.palette_overrides != previous.palette_overrides
+                || workspace.custom_palettes != previous.custom_palettes
+            {
                 workspace.palette_overrides = previous.palette_overrides;
+                workspace.custom_palettes = previous.custom_palettes;
                 workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+            }
+            if workspace.silent_events != previous.silent_events
+                || workspace.silent_events_upgrade_grouped != previous.silent_events_upgrade_grouped
+            {
+                workspace.silent_events = previous.silent_events;
+                workspace.silent_events_upgrade_grouped = previous.silent_events_upgrade_grouped;
+                workspace.silent_events_revision = workspace.silent_events_revision.wrapping_add(1);
+            }
+            if workspace.layer2_event_tiles != previous.layer2_event_tiles {
+                workspace.layer2_event_tiles = previous.layer2_event_tiles;
+                workspace.layer2_event_tiles_revision =
+                    workspace.layer2_event_tiles_revision.wrapping_add(1);
+                self.l2_event_cell_loaded = None;
+                self.l2_event_block_rendered_key = None;
+            }
+            if workspace.layer2_event_groups != previous.layer2_event_groups {
+                workspace.layer2_event_groups = previous.layer2_event_groups;
+                workspace.layer2_event_groups_revision =
+                    workspace.layer2_event_groups_revision.wrapping_add(1);
             }
             let mut gfx_changed = false;
             if workspace.gfx1c_override != previous.gfx1c_override
@@ -4659,12 +5771,45 @@ impl RomOverworldEditor {
                 workspace.overworld_settings_revision =
                     workspace.overworld_settings_revision.wrapping_add(1);
                 self.exgfx_form_submap = None;
+                self.layer3_form_submap = None;
                 gfx_changed = true;
             }
             if workspace.event_reveals != previous.event_reveals {
                 workspace.event_reveals = previous.event_reveals;
                 workspace.event_reveals_revision = workspace.event_reveals_revision.wrapping_add(1);
                 self.event_reveal_loaded = None;
+            }
+            if let (Some(sprites), Some(prev_table)) = (
+                workspace.native_sprites.as_mut(),
+                previous.native_sprites_table,
+            ) && *sprites.table() != prev_table
+                && sprites.replace_table(prev_table).is_ok()
+            {
+                workspace.native_sprites_revision =
+                    workspace.native_sprites_revision.wrapping_add(1);
+                self.native_sprite_selection.clear();
+            }
+            if workspace.assets.animation_options != previous.animation_options {
+                workspace.assets.animation_options = previous.animation_options;
+                workspace.animation_options_revision =
+                    workspace.animation_options_revision.wrapping_add(1);
+            }
+            if workspace.assets.submap_exanimations != previous.submap_exanimations {
+                workspace.assets.submap_exanimations = previous.submap_exanimations;
+                workspace.submap_exanimations_revision =
+                    workspace.submap_exanimations_revision.wrapping_add(1);
+                self.main_exanim_slot_loaded = None;
+            }
+            if workspace.overworld_music != previous.overworld_music {
+                workspace.overworld_music = previous.overworld_music;
+                workspace.overworld_music_revision =
+                    workspace.overworld_music_revision.wrapping_add(1);
+            }
+            if workspace.gameplay_options != previous.gameplay_options {
+                workspace.gameplay_options = previous.gameplay_options;
+                workspace.gameplay_options_revision =
+                    workspace.gameplay_options_revision.wrapping_add(1);
+                self.ghost_events_loaded = false;
             }
             if gfx_changed {
                 sync_main_gfx_overrides(workspace, self.composed_map);
@@ -4680,6 +5825,7 @@ impl RomOverworldEditor {
             self.brush_undo_captured = false;
             self.direct_tile_rendered_map = None;
             self.load_main_path_link();
+            self.load_main_warp_link();
             self.invalidate();
         }
     }
@@ -4709,9 +5855,68 @@ impl RomOverworldEditor {
                 workspace.player_starts = next.player_starts;
                 workspace.player_starts_revision = workspace.player_starts_revision.wrapping_add(1);
             }
-            if workspace.palette_overrides != next.palette_overrides {
+            if workspace.warps != next.warps {
+                workspace.warps = next.warps;
+                workspace.warps_revision = workspace.warps_revision.wrapping_add(1);
+                let max_warp = workspace
+                    .warps
+                    .as_ref()
+                    .map_or(0, |w| w.links.len().saturating_sub(1));
+                self.main_warp.index = self.main_warp.index.min(max_warp);
+                self.main_warp.loaded = None;
+            }
+            if workspace.event_numbers != next.event_numbers {
+                workspace.event_numbers = next.event_numbers;
+                workspace.event_numbers_revision = workspace.event_numbers_revision.wrapping_add(1);
+                self.level_meta_loaded = None;
+            }
+            if workspace.level_names != next.level_names {
+                workspace.level_names = next.level_names;
+                workspace.level_names_revision = workspace.level_names_revision.wrapping_add(1);
+                self.level_meta_loaded = None;
+            }
+            if workspace.event_tilemaps != next.event_tilemaps {
+                workspace.event_tilemaps = next.event_tilemaps;
+                workspace.event_tilemaps_revision =
+                    workspace.event_tilemaps_revision.wrapping_add(1);
+                self.event_cell_loaded = None;
+            }
+            if workspace.special_events != next.special_events {
+                workspace.special_events = next.special_events;
+                workspace.special_events_revision =
+                    workspace.special_events_revision.wrapping_add(1);
+                self.special_event_loaded = None;
+            }
+            if workspace.messages != next.messages {
+                workspace.messages = next.messages;
+                workspace.messages_revision = workspace.messages_revision.wrapping_add(1);
+                self.level_meta_loaded = None;
+            }
+            if workspace.palette_overrides != next.palette_overrides
+                || workspace.custom_palettes != next.custom_palettes
+            {
                 workspace.palette_overrides = next.palette_overrides;
+                workspace.custom_palettes = next.custom_palettes;
                 workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+            }
+            if workspace.silent_events != next.silent_events
+                || workspace.silent_events_upgrade_grouped != next.silent_events_upgrade_grouped
+            {
+                workspace.silent_events = next.silent_events;
+                workspace.silent_events_upgrade_grouped = next.silent_events_upgrade_grouped;
+                workspace.silent_events_revision = workspace.silent_events_revision.wrapping_add(1);
+            }
+            if workspace.layer2_event_tiles != next.layer2_event_tiles {
+                workspace.layer2_event_tiles = next.layer2_event_tiles;
+                workspace.layer2_event_tiles_revision =
+                    workspace.layer2_event_tiles_revision.wrapping_add(1);
+                self.l2_event_cell_loaded = None;
+                self.l2_event_block_rendered_key = None;
+            }
+            if workspace.layer2_event_groups != next.layer2_event_groups {
+                workspace.layer2_event_groups = next.layer2_event_groups;
+                workspace.layer2_event_groups_revision =
+                    workspace.layer2_event_groups_revision.wrapping_add(1);
             }
             let mut gfx_changed = false;
             if workspace.gfx1c_override != next.gfx1c_override
@@ -4731,12 +5936,44 @@ impl RomOverworldEditor {
                 workspace.overworld_settings_revision =
                     workspace.overworld_settings_revision.wrapping_add(1);
                 self.exgfx_form_submap = None;
+                self.layer3_form_submap = None;
                 gfx_changed = true;
             }
             if workspace.event_reveals != next.event_reveals {
                 workspace.event_reveals = next.event_reveals;
                 workspace.event_reveals_revision = workspace.event_reveals_revision.wrapping_add(1);
                 self.event_reveal_loaded = None;
+            }
+            if let (Some(sprites), Some(next_table)) =
+                (workspace.native_sprites.as_mut(), next.native_sprites_table)
+                && *sprites.table() != next_table
+                && sprites.replace_table(next_table).is_ok()
+            {
+                workspace.native_sprites_revision =
+                    workspace.native_sprites_revision.wrapping_add(1);
+                self.native_sprite_selection.clear();
+            }
+            if workspace.assets.animation_options != next.animation_options {
+                workspace.assets.animation_options = next.animation_options;
+                workspace.animation_options_revision =
+                    workspace.animation_options_revision.wrapping_add(1);
+            }
+            if workspace.assets.submap_exanimations != next.submap_exanimations {
+                workspace.assets.submap_exanimations = next.submap_exanimations;
+                workspace.submap_exanimations_revision =
+                    workspace.submap_exanimations_revision.wrapping_add(1);
+                self.main_exanim_slot_loaded = None;
+            }
+            if workspace.overworld_music != next.overworld_music {
+                workspace.overworld_music = next.overworld_music;
+                workspace.overworld_music_revision =
+                    workspace.overworld_music_revision.wrapping_add(1);
+            }
+            if workspace.gameplay_options != next.gameplay_options {
+                workspace.gameplay_options = next.gameplay_options;
+                workspace.gameplay_options_revision =
+                    workspace.gameplay_options_revision.wrapping_add(1);
+                self.ghost_events_loaded = false;
             }
             if gfx_changed {
                 sync_main_gfx_overrides(workspace, self.composed_map);
@@ -4752,6 +5989,7 @@ impl RomOverworldEditor {
             self.brush_undo_captured = false;
             self.direct_tile_rendered_map = None;
             self.load_main_path_link();
+            self.load_main_warp_link();
             self.invalidate();
         }
     }
@@ -4841,12 +6079,17 @@ impl RomOverworldEditor {
 
     fn main_submap_palette_editor(&mut self, ui: &mut egui::Ui, stale: bool) {
         let map = self.composed_map.min(6);
-        let Some((palette, has_override)) = self.main_layer2_workspace.as_ref().map(|workspace| {
-            (
-                active_main_palette(workspace, map),
-                workspace.palette_overrides[map].is_some(),
-            )
-        }) else {
+        let special_world = self.special_world_palette;
+        let slot = lm_profile::CustomOverworldPaletteTable::slot_index(map, special_world);
+        let Some((palette, has_override, custom_enabled)) =
+            self.main_layer2_workspace.as_ref().map(|workspace| {
+                (
+                    active_main_palette(workspace, map, special_world),
+                    workspace.palette_overrides[slot].is_some(),
+                    workspace.custom_palettes.is_some(),
+                )
+            })
+        else {
             return;
         };
         let color_count = palette.colors.len();
@@ -4854,128 +6097,48 @@ impl RomOverworldEditor {
             return;
         }
         self.selected_palette_color = self.selected_palette_color.min(color_count - 1);
-        egui::CollapsingHeader::new(format!("Submap {:02X} palette", map))
-            .id_salt("main-ow-submap-palette")
-            .default_open(false)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.small("Theme:");
-                    egui::ComboBox::from_id_salt("main-ow-theme-preset")
-                        .selected_text("Apply preset…")
-                        .show_ui(ui, |ui| {
-                            for preset in image_import::OverworldThemePreset::ALL {
-                                if ui
-                                    .add_enabled(!stale, egui::Button::new(preset.label()))
-                                    .clicked()
-                                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
-                                {
-                                    push_main_undo(workspace);
-                                    workspace.palette_overrides[map] = Some(preset.apply(&palette));
-                                    workspace.palette_revision =
-                                        workspace.palette_revision.wrapping_add(1);
-                                    self.rendered_key = None;
-                                    self.raw_rendered_key = None;
-                                    self.map16_rendered_key = None;
-                                    self.direct_tile_rendered_map = None;
-                                    ui.close_menu();
-                                }
-                            }
-                        });
-                });
-                let swatch = 12.0;
-                let spacing = 1.0;
-                let cols = 16;
-                let rows = color_count.div_ceil(cols).min(16);
-                let total = egui::vec2(
-                    cols as f32 * (swatch + spacing),
-                    rows as f32 * (swatch + spacing),
-                );
-                let (rect, response) = ui.allocate_exact_size(total, egui::Sense::click());
-                let painter = ui.painter();
-                for index in 0..color_count.min(256) {
-                    let row = index / cols;
-                    let col = index % cols;
-                    let rgb = palette.colors[index].to_rgb8();
-                    let cell = egui::Rect::from_min_size(
-                        rect.min
-                            + egui::vec2(
-                                col as f32 * (swatch + spacing),
-                                row as f32 * (swatch + spacing),
-                            ),
-                        egui::vec2(swatch, swatch),
-                    );
-                    painter.rect_filled(
-                        cell,
-                        0.0,
-                        egui::Color32::from_rgb(rgb.red, rgb.green, rgb.blue),
-                    );
-                    if index == self.selected_palette_color {
-                        painter.rect_stroke(
-                            cell,
-                            0.0,
-                            egui::Stroke::new(1.5, egui::Color32::WHITE),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                }
-                if response.clicked()
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
-                    let rel = pos - rect.min;
-                    let col = (rel.x / (swatch + spacing)).floor() as isize;
-                    let row = (rel.y / (swatch + spacing)).floor() as isize;
-                    if (0..cols as isize).contains(&col) && (0..rows as isize).contains(&row) {
-                        let idx = (row as usize) * cols + (col as usize);
-                        if idx < color_count {
-                            self.selected_palette_color = idx;
-                        }
-                    }
-                }
-                let selected = self.selected_palette_color;
-                let current = palette.colors[selected];
-                let rgb = current.to_rgb8();
-                let mut srgb = [rgb.red, rgb.green, rgb.blue];
-                let region = vanilla_overworld_palette_region(selected);
-                ui.horizontal(|ui| {
-                    ui.add_enabled_ui(!stale && region.is_some(), |ui| {
-                        ui.color_edit_button_srgb(&mut srgb);
-                    });
-                    let r5 = current.0 & 31;
-                    let g5 = (current.0 >> 5) & 31;
-                    let b5 = (current.0 >> 10) & 31;
-                    ui.small(format!(
-                        "#{selected:02X} · 5-bit ({r5:02},{g5:02},{b5:02}) · {}",
-                        region.unwrap_or("read-only in vanilla")
-                    ));
-                });
-                let next_bgr = Bgr555::from_rgb8(Rgb8 {
-                    red: srgb[0],
-                    green: srgb[1],
-                    blue: srgb[2],
-                });
-                if next_bgr != current
-                    && !stale
-                    && region.is_some()
-                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
-                {
-                    push_main_undo(workspace);
-                    let mut updated = palette.clone();
-                    updated.colors[selected] = next_bgr;
-                    workspace.palette_overrides[map] = Some(updated);
-                    workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
-                    self.rendered_key = None;
-                    self.raw_rendered_key = None;
-                    self.map16_rendered_key = None;
-                    self.direct_tile_rendered_map = None;
-                }
-                if has_override
-                    && ui
-                        .add_enabled(!stale, egui::Button::new("Reset submap palette"))
+        let mode_label = if special_world {
+            "Special World"
+        } else {
+            "Normal"
+        };
+        egui::CollapsingHeader::new(format!(
+            "Submap {:02X} palette ({mode_label}{})",
+            map,
+            if custom_enabled { ", Custom" } else { "" }
+        ))
+        .id_salt("main-ow-submap-palette")
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if custom_enabled {
+                    ui.small("Custom per-submap palettes ($1C00) active · all 256 colors editable.");
+                    if ui
+                        .add_enabled(!stale, egui::Button::new("Disable custom palettes"))
+                        .on_hover_text(
+                            "Uninstall the custom overworld palette patch and return to vanilla shared palettes",
+                        )
                         .clicked()
+                        && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    {
+                        push_main_undo(workspace);
+                        workspace.custom_palettes = None;
+                        workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+                        self.rendered_key = None;
+                        self.raw_rendered_key = None;
+                        self.map16_rendered_key = None;
+                        self.direct_tile_rendered_map = None;
+                    }
+                } else if ui
+                    .add_enabled(!stale, egui::Button::new("Enable custom palettes"))
+                    .on_hover_text(
+                        "Install Lunar Magic's $1C00 custom overworld palette patch (14 independent 256-color palettes: 7 Normal + 7 Special World)",
+                    )
+                    .clicked()
                     && let Some(workspace) = self.main_layer2_workspace.as_mut()
                 {
                     push_main_undo(workspace);
-                    workspace.palette_overrides[map] = None;
+                    workspace.custom_palettes = Some(seed_custom_overworld_palettes(workspace));
                     workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
                     self.rendered_key = None;
                     self.raw_rendered_key = None;
@@ -4983,6 +6146,139 @@ impl RomOverworldEditor {
                     self.direct_tile_rendered_map = None;
                 }
             });
+            ui.horizontal(|ui| {
+                ui.small("Theme:");
+                egui::ComboBox::from_id_salt("main-ow-theme-preset")
+                    .selected_text("Apply preset…")
+                    .show_ui(ui, |ui| {
+                        for preset in image_import::OverworldThemePreset::ALL {
+                            if ui
+                                .add_enabled(!stale, egui::Button::new(preset.label()))
+                                .clicked()
+                                && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                            {
+                                push_main_undo(workspace);
+                                set_active_main_palette(
+                                    workspace,
+                                    map,
+                                    special_world,
+                                    preset.apply(&palette),
+                                );
+                                self.rendered_key = None;
+                                self.raw_rendered_key = None;
+                                self.map16_rendered_key = None;
+                                self.direct_tile_rendered_map = None;
+                                ui.close_menu();
+                            }
+                        }
+                    });
+            });
+            let swatch = 12.0;
+            let spacing = 1.0;
+            let cols = 16;
+            let rows = color_count.div_ceil(cols).min(16);
+            let total = egui::vec2(
+                cols as f32 * (swatch + spacing),
+                rows as f32 * (swatch + spacing),
+            );
+            let (rect, response) = ui.allocate_exact_size(total, egui::Sense::click());
+            let painter = ui.painter();
+            for index in 0..color_count.min(256) {
+                let row = index / cols;
+                let col = index % cols;
+                let rgb = palette.colors[index].to_rgb8();
+                let cell = egui::Rect::from_min_size(
+                    rect.min
+                        + egui::vec2(
+                            col as f32 * (swatch + spacing),
+                            row as f32 * (swatch + spacing),
+                        ),
+                    egui::vec2(swatch, swatch),
+                );
+                painter.rect_filled(
+                    cell,
+                    0.0,
+                    egui::Color32::from_rgb(rgb.red, rgb.green, rgb.blue),
+                );
+                if index == self.selected_palette_color {
+                    painter.rect_stroke(
+                        cell,
+                        0.0,
+                        egui::Stroke::new(1.5, egui::Color32::WHITE),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+            if response.clicked()
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                let rel = pos - rect.min;
+                let col = (rel.x / (swatch + spacing)).floor() as isize;
+                let row = (rel.y / (swatch + spacing)).floor() as isize;
+                if (0..cols as isize).contains(&col) && (0..rows as isize).contains(&row) {
+                    let idx = (row as usize) * cols + (col as usize);
+                    if idx < color_count {
+                        self.selected_palette_color = idx;
+                    }
+                }
+            }
+            let selected = self.selected_palette_color;
+            let current = palette.colors[selected];
+            let rgb = current.to_rgb8();
+            let mut srgb = [rgb.red, rgb.green, rgb.blue];
+            let region = vanilla_overworld_palette_region(selected);
+            let editable = custom_enabled || region.is_some();
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!stale && editable, |ui| {
+                    ui.color_edit_button_srgb(&mut srgb);
+                });
+                let r5 = current.0 & 31;
+                let g5 = (current.0 >> 5) & 31;
+                let b5 = (current.0 >> 10) & 31;
+                let desc = if custom_enabled {
+                    "Custom (per-submap)"
+                } else {
+                    region.unwrap_or("read-only in vanilla")
+                };
+                ui.small(format!(
+                    "#{selected:02X} · 5-bit ({r5:02},{g5:02},{b5:02}) · {desc}"
+                ));
+            });
+            let next_bgr = Bgr555::from_rgb8(Rgb8 {
+                red: srgb[0],
+                green: srgb[1],
+                blue: srgb[2],
+            });
+            if next_bgr != current
+                && !stale
+                && editable
+                && let Some(workspace) = self.main_layer2_workspace.as_mut()
+            {
+                push_main_undo(workspace);
+                let mut updated = palette.clone();
+                updated.colors[selected] = next_bgr;
+                set_active_main_palette(workspace, map, special_world, updated);
+                self.rendered_key = None;
+                self.raw_rendered_key = None;
+                self.map16_rendered_key = None;
+                self.direct_tile_rendered_map = None;
+            }
+            if !custom_enabled
+                && has_override
+                && ui
+                    .add_enabled(!stale, egui::Button::new("Reset submap palette"))
+                    .clicked()
+                && let Some(workspace) = self.main_layer2_workspace.as_mut()
+            {
+                push_main_undo(workspace);
+                workspace.palette_overrides[slot] = None;
+                workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+                self.rendered_key = None;
+                self.raw_rendered_key = None;
+                self.map16_rendered_key = None;
+                self.direct_tile_rendered_map = None;
+            }
+        });
     }
 
     fn main_image_import_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
@@ -5184,7 +6480,7 @@ impl RomOverworldEditor {
                 .main_layer2_workspace
                 .as_ref()
                 .ok_or("playable main-overworld workspace is closed")?;
-            let palette = active_main_palette(workspace, map);
+            let palette = active_main_palette(workspace, map, self.special_world_palette);
             image_import::import_overworld_image(
                 bytes,
                 &self.image_import,
@@ -5260,8 +6556,7 @@ impl RomOverworldEditor {
         }
         sync_main_gfx_overrides(workspace, map);
         if let Some(palette) = imported.palette {
-            workspace.palette_overrides[map] = Some(palette);
-            workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+            set_active_main_palette(workspace, map, self.special_world_palette, palette);
         }
         if !imported.tile_updates.is_empty() {
             let edits: Vec<OverworldControllerEdit> = imported
@@ -5430,6 +6725,214 @@ impl RomOverworldEditor {
             });
     }
 
+    fn main_submap_layer3_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let map = self.composed_map.min(6);
+        let Some(record) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.overworld_settings.records.get(map))
+            .map(|r| lm_overworld::OverworldLayer3SettingsRecord::from_bytes(*r.encoded()))
+        else {
+            return;
+        };
+        if self.layer3_form_submap != Some(map) {
+            self.layer3_custom_tilemap = record.uses_custom_tilemap();
+            self.layer3_custom_graphics = record.uses_custom_graphics();
+            self.layer3_tilemap_file = format!("{:03X}", record.tilemap_file());
+            self.layer3_tilemap_size = record.tilemap_size();
+            self.layer3_tilemap_position = record.tilemap_position();
+            for slot in 0..4 {
+                self.layer3_gfx_slots[slot] =
+                    format!("{:03X}", record.graphics_file(slot).unwrap_or(0));
+            }
+            self.layer3_form_submap = Some(map);
+        }
+        egui::CollapsingHeader::new(format!("Submap {map:02X} Layer 3 settings"))
+            .id_salt("main-ow-layer3-settings")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!stale, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut self.layer3_custom_tilemap, "Custom tilemap");
+                        ui.checkbox(&mut self.layer3_custom_graphics, "Custom GFX");
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.small("Map file:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.layer3_tilemap_file)
+                                .desired_width(48.0)
+                                .hint_text("000"),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut self.layer3_tilemap_size)
+                                .range(0..=3)
+                                .prefix("Sz "),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut self.layer3_tilemap_position)
+                                .range(0..=7)
+                                .prefix("Pos "),
+                        );
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for slot in 0..4 {
+                            ui.small(format!("G{slot}"));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.layer3_gfx_slots[slot])
+                                    .desired_width(40.0)
+                                    .hint_text("07F"),
+                            );
+                        }
+                    });
+                    if ui.button("Apply Layer 3 settings").clicked() {
+                        let parsed =
+                            (|| -> Result<lm_overworld::OverworldLayer3SettingsRecord, String> {
+                                let mut edited = record.clone();
+                                edited.set_uses_custom_tilemap(self.layer3_custom_tilemap);
+                                edited.set_uses_custom_graphics(self.layer3_custom_graphics);
+                                let tilemap_file = level_editor_forms::parse_hex_u16(
+                                    self.layer3_tilemap_file.trim(),
+                                    "Layer 3 tilemap file",
+                                )?;
+                                edited
+                                    .set_tilemap_file(tilemap_file)
+                                    .map_err(|e| e.to_string())?;
+                                edited
+                                    .set_tilemap_size(self.layer3_tilemap_size)
+                                    .map_err(|e| e.to_string())?;
+                                edited
+                                    .set_tilemap_position(self.layer3_tilemap_position)
+                                    .map_err(|e| e.to_string())?;
+                                for slot in 0..4 {
+                                    let gfx = level_editor_forms::parse_hex_u16(
+                                        self.layer3_gfx_slots[slot].trim(),
+                                        "Layer 3 GFX file",
+                                    )?;
+                                    edited
+                                        .set_graphics_file(slot, gfx)
+                                        .map_err(|e| e.to_string())?;
+                                }
+                                Ok(edited)
+                            })();
+                        match parsed {
+                            Ok(edited) => {
+                                if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+                                    let updated_rec =
+                                        lm_level::ExpandedLevelSettingsRecord::from_encoded(
+                                            *edited.encoded(),
+                                        );
+                                    if workspace.overworld_settings.records[map] != updated_rec {
+                                        push_main_undo(workspace);
+                                        workspace.overworld_settings.records[map] = updated_rec;
+                                        workspace.overworld_settings_revision =
+                                            workspace.overworld_settings_revision.wrapping_add(1);
+                                        sync_main_gfx_overrides(workspace, map);
+                                        self.exgfx_form_submap = None;
+                                        self.layer3_form_submap = None;
+                                        self.invalidate();
+                                    }
+                                }
+                            }
+                            Err(error) => self.error = Some(error),
+                        }
+                    }
+                });
+            });
+    }
+
+    fn main_special_event_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let Some(entry) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.special_events.as_ref())
+            .and_then(|t| {
+                let idx = self
+                    .selected_special_event
+                    .min(t.reveals.len().saturating_sub(1));
+                Some((idx, t.reveals[idx], t.directions[idx]))
+            })
+        else {
+            return;
+        };
+        let (selected, reveal, direction) = entry;
+        self.selected_special_event = selected;
+        if self.special_event_loaded != Some(selected) {
+            self.special_event_source = format!("{:03X}", reveal.source_tile);
+            self.special_event_direction = format!("{direction:02X}");
+            self.special_event_loaded = Some(selected);
+        }
+        egui::CollapsingHeader::new("Special events (24 entries)")
+            .id_salt("main-ow-special-events")
+            .default_open(false)
+            .show(ui, |ui| {
+                let prev = self.selected_special_event;
+                ui.add(egui::Slider::new(&mut self.selected_special_event, 0..=23).text("Entry"));
+                if self.selected_special_event != prev {
+                    self.special_event_loaded = None;
+                }
+                let dest_label = lm_overworld::decode_main_overworld_event_tile_index(
+                    reveal.destination_tile >> 1,
+                )
+                .map_or_else(
+                    || format!("raw {:04X}", reveal.destination_tile),
+                    |(x, y)| {
+                        if y < 64 {
+                            format!("main ({x},{y})")
+                        } else {
+                            format!("sub ({x},{})", y - 64)
+                        }
+                    },
+                );
+                ui.small(format!("Dest: {dest_label}"));
+                ui.horizontal_wrapped(|ui| {
+                    compact_path_field(ui, "Src", &mut self.special_event_source);
+                    compact_path_field(ui, "Dir", &mut self.special_event_direction);
+                    if ui
+                        .selectable_label(
+                            self.paint_tool == MapPaintTool::SpecialEventReveal,
+                            "Pick dst",
+                        )
+                        .clicked()
+                    {
+                        self.paint_tool = MapPaintTool::SpecialEventReveal;
+                    }
+                    if ui.add_enabled(!stale, egui::Button::new("Apply")).clicked() {
+                        match (
+                            level_editor_forms::parse_hex_u16(
+                                self.special_event_source.trim(),
+                                "special event source",
+                            ),
+                            level_editor_forms::parse_hex_u8(
+                                self.special_event_direction.trim(),
+                                "special event direction",
+                            ),
+                        ) {
+                            (Ok(src), Ok(dir))
+                                if src <= lm_overworld::EventRevealTable::MAX_TILE =>
+                            {
+                                if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                    && let Some(table) = workspace.special_events.as_ref()
+                                    && (table.reveals[selected].source_tile != src
+                                        || table.directions[selected] != dir)
+                                {
+                                    push_main_undo(workspace);
+                                    let table = workspace.special_events.as_mut().expect("checked");
+                                    table.reveals[selected].source_tile = src;
+                                    table.directions[selected] = dir;
+                                    workspace.special_events_revision =
+                                        workspace.special_events_revision.wrapping_add(1);
+                                }
+                            }
+                            (Err(e), _) | (_, Err(e)) => self.error = Some(e),
+                            (Ok(_), Ok(_)) => {
+                                self.error = Some("special event source must be <= 7FF".into());
+                            }
+                        }
+                    }
+                });
+            });
+    }
+
     fn main_event_reveal_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
         let Some(entry_count) = self
             .main_layer2_workspace
@@ -5463,10 +6966,15 @@ impl RomOverworldEditor {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.show_event_reveal_overlays, "Show all");
-                    ui.checkbox(&mut self.preview_event_reveals_up_to, "Preview 00..=sel")
+                    if ui
+                        .checkbox(&mut self.preview_event_reveals_up_to, "Preview 00..=sel")
                         .on_hover_text(
-                            "Highlight cumulative 6x6 reveal footprints through the selected entry",
-                        );
+                            "Show Layer 1 event tiles and highlight cumulative 6x6 reveal footprints through the selected entry",
+                        )
+                        .changed()
+                    {
+                        self.rendered_key = None;
+                    }
                 });
                 if entry_count > 0 {
                     ui.horizontal(|ui| {
@@ -5623,8 +7131,1588 @@ impl RomOverworldEditor {
                         }
                     });
                 }
+                if let Some(buffers) = self
+                    .main_layer2_workspace
+                    .as_ref()
+                    .and_then(|w| w.event_tilemaps.as_ref())
+                {
+                    let non_zero = buffers
+                        .primary_bytes()[..lm_overworld::EventTilemapBuffers::WORD_COUNT]
+                        .iter()
+                        .filter(|&&b| b != 0)
+                        .count();
+                    ui.separator();
+                    ui.small(format!(
+                        "Layer 1 event-tilemap cell ({non_zero}/{} non-zero event cells):",
+                        lm_overworld::EventTilemapBuffers::WORD_COUNT
+                    ));
+                    let cell_xy = if self.layer == 0 {
+                        (self.x.min(63), self.y.min(31))
+                    } else {
+                        ((self.x / 2).min(63), (self.y / 2).min(31))
+                    };
+                    if let Some(cell) = layer1_cell_index(cell_xy.0, cell_xy.1) {
+                        if self.event_cell_loaded != Some(cell_xy) {
+                            self.event_cell_index = format!("{:02X}", buffers.primary_bytes()[cell]);
+                            self.event_cell_aux = format!(
+                                "{:02X}",
+                                buffers.primary_bytes()
+                                    [lm_overworld::EventTilemapBuffers::WORD_COUNT + cell]
+                            );
+                            self.event_cell_high =
+                                format!("{:02X}", buffers.secondary_high_bytes()[cell]);
+                            self.event_cell_loaded = Some(cell_xy);
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            compact_path_field(ui, "Ev", &mut self.event_cell_index);
+                            compact_path_field(ui, "Aux", &mut self.event_cell_aux);
+                            compact_path_field(ui, "Hi", &mut self.event_cell_high);
+                            if ui
+                                .add_enabled(!stale, egui::Button::new("Apply cell").small())
+                                .clicked()
+                            {
+                                match (
+                                    level_editor_forms::parse_hex_u8(
+                                        self.event_cell_index.trim(),
+                                        "event index",
+                                    ),
+                                    level_editor_forms::parse_hex_u8(
+                                        self.event_cell_aux.trim(),
+                                        "event aux byte",
+                                    ),
+                                    level_editor_forms::parse_hex_u8(
+                                        self.event_cell_high.trim(),
+                                        "Layer 1 high byte",
+                                    ),
+                                ) {
+                                    (Ok(ev), Ok(aux), Ok(hi)) => {
+                                        if let Some(workspace) = self.main_layer2_workspace.as_mut()
+                                            && let Some(cur) = workspace.event_tilemaps.as_ref()
+                                        {
+                                            let aux_off =
+                                                lm_overworld::EventTilemapBuffers::WORD_COUNT + cell;
+                                            if cur.primary_bytes()[cell] != ev
+                                                || cur.primary_bytes()[aux_off] != aux
+                                                || cur.secondary_high_bytes()[cell] != hi
+                                            {
+                                                push_main_undo(workspace);
+                                                let buf = workspace
+                                                    .event_tilemaps
+                                                    .as_mut()
+                                                    .expect("checked");
+                                                buf.primary_bytes_mut()[cell] = ev;
+                                                buf.primary_bytes_mut()[aux_off] = aux;
+                                                buf.secondary_high_bytes_mut()[cell] = hi;
+                                                workspace.event_tilemaps_revision = workspace
+                                                    .event_tilemaps_revision
+                                                    .wrapping_add(1);
+                                            }
+                                        }
+                                    }
+                                    (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+                                        self.error = Some(e);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
                 ui.small("Commits atomically via expanded RATS block if > 112 ($70) entries.");
             });
+    }
+
+    fn main_sprite_hit_test(&self, map: usize, local_px: (usize, usize)) -> Option<usize> {
+        let records = self
+            .main_layer2_workspace
+            .as_ref()?
+            .native_sprites
+            .as_ref()?
+            .table()
+            .maps
+            .get(map)?;
+        records
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, sprite)| {
+                let sx = usize::from(sprite.x & 0x01ff);
+                let sy = usize::from(sprite.y & 0x01ff);
+                (local_px.0 >= sx
+                    && local_px.0 < sx.saturating_add(16)
+                    && local_px.1 >= sy
+                    && local_px.1 < sy.saturating_add(16))
+                .then_some(index)
+            })
+    }
+
+    fn finish_main_sprite_drag(
+        &mut self,
+        drag: &NativeSpriteDrag,
+        destination: (usize, usize),
+    ) -> Result<(), String> {
+        let workspace = self
+            .main_layer2_workspace
+            .as_mut()
+            .ok_or("playable overworld workspace is closed")?;
+        let snapshot = snapshot_main_workspace(workspace);
+        let sprites = workspace
+            .native_sprites
+            .as_mut()
+            .ok_or("overworld sprite stream is unavailable")?;
+        let records = sprites
+            .table()
+            .maps
+            .get(drag.map)
+            .ok_or("native sprite map is out of range")?;
+        let edits = match drag.kind {
+            NativeSpriteDragKind::Move => native_sprite_group_move_edits(
+                drag.map,
+                records,
+                &drag.selected,
+                drag.anchor,
+                destination,
+            )?,
+            NativeSpriteDragKind::Duplicate => {
+                native_sprite_group_duplicate_edits(drag.map, records, &drag.selected, destination)?
+            }
+        };
+        if edits.is_empty() {
+            return Ok(());
+        }
+        sprites
+            .apply_edits(&edits)
+            .map_err(|error| error.to_string())?;
+        let count = sprites.table().maps[drag.map].len();
+        push_main_undo_snapshot(workspace, snapshot);
+        workspace.native_sprites_revision = workspace.native_sprites_revision.wrapping_add(1);
+        if drag.kind == NativeSpriteDragKind::Duplicate {
+            self.native_sprite_selection =
+                (count.saturating_sub(drag.selected.len())..count).collect();
+        }
+        if let Some(index) = self.native_sprite_selection.first().copied() {
+            self.native_sprite.map = drag.map;
+            self.native_sprite.index = index;
+            self.load_native_sprite_form();
+        }
+        Ok(())
+    }
+
+    fn delete_main_sprite_selection(&mut self) -> Result<(), String> {
+        if self.native_sprite_selection.is_empty() {
+            return Ok(());
+        }
+        let map = self.composed_map.min(6);
+        let edits = native_sprite_selection_remove_edits(map, &self.native_sprite_selection);
+        let workspace = self
+            .main_layer2_workspace
+            .as_mut()
+            .ok_or("playable overworld workspace is closed")?;
+        let snapshot = snapshot_main_workspace(workspace);
+        let sprites = workspace
+            .native_sprites
+            .as_mut()
+            .ok_or("overworld sprite stream is unavailable")?;
+        sprites
+            .apply_edits(&edits)
+            .map_err(|error| error.to_string())?;
+        let remaining = sprites.table().maps[map].len();
+        push_main_undo_snapshot(workspace, snapshot);
+        workspace.native_sprites_revision = workspace.native_sprites_revision.wrapping_add(1);
+        self.native_sprite_selection.clear();
+        self.native_sprite.map = map;
+        self.native_sprite.index = self.native_sprite.index.min(remaining.saturating_sub(1));
+        self.native_sprite_drag = None;
+        self.native_sprite_marquee = None;
+        if remaining > 0 {
+            self.load_native_sprite_form();
+        }
+        Ok(())
+    }
+
+    fn main_native_sprite_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let map = self.composed_map.min(6);
+        let Some(count) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.native_sprites.as_ref())
+            .and_then(|s| s.table().maps.get(map))
+            .map(Vec::len)
+        else {
+            return;
+        };
+        if self.native_sprite.map != map {
+            self.native_sprite.map = map;
+            self.native_sprite.index = 0;
+            self.native_sprite_selection.clear();
+            if count > 0 {
+                self.load_native_sprite_form();
+            }
+        }
+        let title = format!("Overworld sprites (submap {map:02X}: {count})");
+        egui::CollapsingHeader::new(title)
+            .id_salt("main-ow-native-sprites")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .selectable_label(
+                            self.paint_tool == MapPaintTool::NativeSprite,
+                            "Sprite tool",
+                        )
+                        .clicked()
+                    {
+                        self.paint_tool = MapPaintTool::NativeSprite;
+                    }
+                    let cursor_x = if self.layer == 0 {
+                        ((self.x % 32) * 16).min(504) as u16
+                    } else {
+                        ((self.x % 64) * 8).min(504) as u16
+                    };
+                    let cursor_y = if self.layer == 0 {
+                        ((self.y % 32) * 16).min(504) as u16
+                    } else {
+                        ((self.y % 64) * 8).min(504) as u16
+                    };
+                    if ui
+                        .add_enabled(
+                            !stale && count < lm_overworld::CUSTOM_OVERWORLD_SPRITES_PER_MAP,
+                            egui::Button::new("Add at cursor"),
+                        )
+                        .clicked()
+                    {
+                        let sprite_id = level_editor_forms::parse_hex_u8(
+                            self.native_sprite.id.trim(),
+                            "sprite ID",
+                        )
+                        .unwrap_or(0);
+                        let extra_len = self
+                            .main_layer2_workspace
+                            .as_ref()
+                            .and_then(|w| w.native_sprites.as_ref())
+                            .and_then(|s| s.required_extra_len(sprite_id))
+                            .unwrap_or(1);
+                        let sprite = lm_overworld::NativeCustomOverworldSprite {
+                            id: sprite_id,
+                            x: cursor_x,
+                            y: cursor_y,
+                            screen: 0,
+                            extra: vec![0; extra_len],
+                        };
+                        if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+                            let snapshot = snapshot_main_workspace(workspace);
+                            if let Some(sprites) = workspace.native_sprites.as_mut() {
+                                match sprites.apply_edits(&[
+                                    NativeCustomOverworldSpriteEdit::Insert {
+                                        map,
+                                        index: count,
+                                        sprite,
+                                    },
+                                ]) {
+                                    Ok(()) => {
+                                        push_main_undo_snapshot(workspace, snapshot);
+                                        workspace.native_sprites_revision =
+                                            workspace.native_sprites_revision.wrapping_add(1);
+                                        self.native_sprite.map = map;
+                                        self.native_sprite.index = count;
+                                        self.native_sprite_selection.clear();
+                                        self.native_sprite_selection.insert(count);
+                                        self.load_native_sprite_form();
+                                    }
+                                    Err(error) => self.error = Some(error.to_string()),
+                                }
+                            }
+                        }
+                    }
+                });
+                if count > 0 {
+                    let prev = self.native_sprite.index.min(count - 1);
+                    self.native_sprite.index = prev;
+                    ui.add(
+                        egui::Slider::new(&mut self.native_sprite.index, 0..=count - 1)
+                            .text("Record"),
+                    );
+                    if self.native_sprite.index != prev {
+                        self.native_sprite_selection.clear();
+                        self.native_sprite_selection
+                            .insert(self.native_sprite.index);
+                        self.load_native_sprite_form();
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        compact_path_field(ui, "ID", &mut self.native_sprite.id);
+                        compact_path_field(ui, "X", &mut self.native_sprite.x);
+                        compact_path_field(ui, "Y", &mut self.native_sprite.y);
+                        compact_path_field(ui, "Scr", &mut self.native_sprite.screen);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.small("Extra");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.native_sprite.extra)
+                                .desired_width(120.0)
+                                .hint_text("00"),
+                        );
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(!stale, egui::Button::new("Apply")).clicked() {
+                            match self.parse_native_sprite() {
+                                Ok(sprite) => {
+                                    if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+                                        let snapshot = snapshot_main_workspace(workspace);
+                                        if let Some(sprites) = workspace.native_sprites.as_mut() {
+                                            match sprites.apply_edits(&[
+                                                NativeCustomOverworldSpriteEdit::Replace {
+                                                    map,
+                                                    index: self.native_sprite.index,
+                                                    sprite,
+                                                },
+                                            ]) {
+                                                Ok(()) => {
+                                                    push_main_undo_snapshot(workspace, snapshot);
+                                                    workspace.native_sprites_revision = workspace
+                                                        .native_sprites_revision
+                                                        .wrapping_add(1);
+                                                }
+                                                Err(error) => self.error = Some(error.to_string()),
+                                            }
+                                        }
+                                    }
+                                }
+                                Err(error) => self.error = Some(error),
+                            }
+                        }
+                        if ui
+                            .add_enabled(
+                                !stale && !self.native_sprite_selection.is_empty(),
+                                egui::Button::new("Delete sel"),
+                            )
+                            .clicked()
+                            && let Err(error) = self.delete_main_sprite_selection()
+                        {
+                            self.error = Some(error);
+                        }
+                        if ui
+                            .add_enabled(
+                                !stale && self.native_sprite.index > 0,
+                                egui::Button::new("Up").small(),
+                            )
+                            .clicked()
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        {
+                            let from = self.native_sprite.index;
+                            let snapshot = snapshot_main_workspace(workspace);
+                            if let Some(sprites) = workspace.native_sprites.as_mut() {
+                                match sprites.apply_edits(&[
+                                    NativeCustomOverworldSpriteEdit::MoveBefore {
+                                        map,
+                                        from,
+                                        before: from - 1,
+                                    },
+                                ]) {
+                                    Ok(()) => {
+                                        push_main_undo_snapshot(workspace, snapshot);
+                                        workspace.native_sprites_revision =
+                                            workspace.native_sprites_revision.wrapping_add(1);
+                                        self.native_sprite.index = from - 1;
+                                        self.native_sprite_selection.clear();
+                                        self.native_sprite_selection.insert(from - 1);
+                                    }
+                                    Err(error) => self.error = Some(error.to_string()),
+                                }
+                            }
+                        }
+                        if ui
+                            .add_enabled(
+                                !stale && self.native_sprite.index + 1 < count,
+                                egui::Button::new("Down").small(),
+                            )
+                            .clicked()
+                            && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        {
+                            let from = self.native_sprite.index;
+                            let snapshot = snapshot_main_workspace(workspace);
+                            if let Some(sprites) = workspace.native_sprites.as_mut() {
+                                match sprites.apply_edits(&[
+                                    NativeCustomOverworldSpriteEdit::MoveBefore {
+                                        map,
+                                        from,
+                                        before: from + 2,
+                                    },
+                                ]) {
+                                    Ok(()) => {
+                                        push_main_undo_snapshot(workspace, snapshot);
+                                        workspace.native_sprites_revision =
+                                            workspace.native_sprites_revision.wrapping_add(1);
+                                        self.native_sprite.index = from + 1;
+                                        self.native_sprite_selection.clear();
+                                        self.native_sprite_selection.insert(from + 1);
+                                    }
+                                    Err(error) => self.error = Some(error.to_string()),
+                                }
+                            }
+                        }
+                    });
+                } else {
+                    ui.small("No custom overworld sprites on this submap.");
+                }
+            });
+    }
+
+    fn load_main_warp_link(&mut self) {
+        let Some(link) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.warps.as_ref())
+            .and_then(|warps| warps.links.get(self.main_warp.index))
+            .copied()
+        else {
+            self.main_warp.loaded = None;
+            return;
+        };
+        self.main_warp.set(link);
+    }
+
+    fn apply_main_warp_link(&mut self) -> Result<(), String> {
+        let link = self.main_warp.parse()?;
+        let workspace = self
+            .main_layer2_workspace
+            .as_mut()
+            .ok_or("playable overworld workspace is closed")?;
+        let current = workspace
+            .warps
+            .as_ref()
+            .ok_or("overworld warps are unavailable")?;
+        if current.links.get(self.main_warp.index) == Some(&link) {
+            return Ok(());
+        }
+        let mut staged = current.clone();
+        if self.main_warp.index >= staged.links.len() {
+            return Err("warp link index out of range".into());
+        }
+        staged.links[self.main_warp.index] = link;
+        staged.encode_planes().map_err(|error| error.to_string())?;
+        push_main_undo(workspace);
+        workspace.warps = Some(staged);
+        workspace.warps_revision = workspace.warps_revision.wrapping_add(1);
+        self.main_warp.loaded = Some(self.main_warp.index);
+        Ok(())
+    }
+
+    fn add_main_warp_link(&mut self) -> Result<(), String> {
+        let link = self.main_warp.parse()?;
+        let workspace = self
+            .main_layer2_workspace
+            .as_mut()
+            .ok_or("playable overworld workspace is closed")?;
+        let current = workspace
+            .warps
+            .as_ref()
+            .ok_or("overworld warps are unavailable")?;
+        if current.links.len() >= lm_overworld::OverworldWarpLinkTable::MAX_LINKS {
+            return Err("warp table already has the maximum 256 links".into());
+        }
+        let mut staged = current.clone();
+        staged.links.push(link);
+        staged.encode_planes().map_err(|error| error.to_string())?;
+        let index = staged.links.len() - 1;
+        push_main_undo(workspace);
+        workspace.warps = Some(staged);
+        workspace.warps_revision = workspace.warps_revision.wrapping_add(1);
+        self.main_warp.index = index;
+        self.load_main_warp_link();
+        Ok(())
+    }
+
+    fn remove_main_warp_link(&mut self) -> Result<(), String> {
+        let workspace = self
+            .main_layer2_workspace
+            .as_mut()
+            .ok_or("playable overworld workspace is closed")?;
+        let current = workspace
+            .warps
+            .as_ref()
+            .ok_or("overworld warps are unavailable")?;
+        if current.links.len() <= 1 || self.main_warp.index >= current.links.len() {
+            return Err("cannot remove the final warp link entry".into());
+        }
+        let mut staged = current.clone();
+        staged.links.remove(self.main_warp.index);
+        staged.encode_planes().map_err(|error| error.to_string())?;
+        let next = self.main_warp.index.min(staged.links.len() - 1);
+        push_main_undo(workspace);
+        workspace.warps = Some(staged);
+        workspace.warps_revision = workspace.warps_revision.wrapping_add(1);
+        self.main_warp.index = next;
+        self.load_main_warp_link();
+        Ok(())
+    }
+
+    fn main_warp_link_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let Some(count) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.warps.as_ref())
+            .map(|warps| warps.links.len())
+        else {
+            return;
+        };
+        if count > 0 && self.main_warp.index >= count {
+            self.main_warp.index = count - 1;
+            self.main_warp.loaded = None;
+        }
+        if self.main_warp.loaded != Some(self.main_warp.index) && count > 0 {
+            self.load_main_warp_link();
+        }
+        egui::CollapsingHeader::new(format!("Star / Pipe warps ({count} links)"))
+            .id_salt("main-ow-warp-links")
+            .default_open(false)
+            .show(ui, |ui| {
+                if count > 0 {
+                    let prev = self.main_warp.index;
+                    ui.add(
+                        egui::Slider::new(&mut self.main_warp.index, 0..=count - 1).text("Link"),
+                    );
+                    if self.main_warp.index != prev {
+                        self.load_main_warp_link();
+                    }
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.small("Src");
+                    compact_path_field(ui, "V", &mut self.main_warp.source_vertical);
+                    compact_path_field(ui, "H", &mut self.main_warp.source_horizontal);
+                    if ui
+                        .selectable_label(self.paint_tool == MapPaintTool::WarpSource, "Pick")
+                        .clicked()
+                    {
+                        self.paint_tool = MapPaintTool::WarpSource;
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.small("Dst");
+                    compact_path_field(ui, "V", &mut self.main_warp.destination_vertical);
+                    compact_path_field(ui, "H", &mut self.main_warp.destination_horizontal);
+                    if ui
+                        .selectable_label(self.paint_tool == MapPaintTool::WarpDestination, "Pick")
+                        .clicked()
+                    {
+                        self.paint_tool = MapPaintTool::WarpDestination;
+                    }
+                });
+                if let Ok(parsed) = self.main_warp.parse() {
+                    let src_str = decode_warp_source_pixel(parsed.source).map_or_else(
+                        || "unset".into(),
+                        |(s, px, py)| format!("M{s:02X} ({},{})", px / 16, py / 16),
+                    );
+                    let dst_str = decode_warp_dest_pixel(parsed.destination).map_or_else(
+                        || "one-way/unset".into(),
+                        |(s, px, py)| format!("M{s:02X} ({},{})", px / 16, py / 16),
+                    );
+                    ui.small(format!("{src_str} -> {dst_str}"));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(!stale && count > 0, egui::Button::new("Apply"))
+                        .clicked()
+                        && let Err(error) = self.apply_main_warp_link()
+                    {
+                        self.error = Some(error);
+                    }
+                    if ui
+                        .add_enabled(!stale, egui::Button::new("One-way").small())
+                        .on_hover_text("Clear destination to FFFF (one-way warp)")
+                        .clicked()
+                    {
+                        self.main_warp.destination_vertical = "FFFF".into();
+                        self.main_warp.destination_horizontal = "FFFF".into();
+                    }
+                    if ui
+                        .add_enabled(!stale, egui::Button::new("Clear").small())
+                        .on_hover_text("Clear both source and destination to FFFF")
+                        .clicked()
+                    {
+                        self.main_warp.source_vertical = "FFFF".into();
+                        self.main_warp.source_horizontal = "FFFF".into();
+                        self.main_warp.destination_vertical = "FFFF".into();
+                        self.main_warp.destination_horizontal = "FFFF".into();
+                    }
+                    if ui
+                        .add_enabled(
+                            !stale && count < lm_overworld::OverworldWarpLinkTable::MAX_LINKS,
+                            egui::Button::new("Add").small(),
+                        )
+                        .clicked()
+                        && let Err(error) = self.add_main_warp_link()
+                    {
+                        self.error = Some(error);
+                    }
+                    if ui
+                        .add_enabled(!stale && count > 1, egui::Button::new("Remove").small())
+                        .clicked()
+                        && let Err(error) = self.remove_main_warp_link()
+                    {
+                        self.error = Some(error);
+                    }
+                });
+            });
+    }
+
+    fn main_animation_option_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        stale: bool,
+        catalog: Option<&LocalizationCatalog>,
+    ) -> Option<Command> {
+        let map = self.composed_map.min(6);
+        let (installed, staged_any, current) = {
+            let workspace = self.main_layer2_workspace.as_ref()?;
+            (
+                workspace.assets.animation_options_runtime_installed,
+                workspace.has_non_path_changes() || workspace.paths != workspace.original_paths,
+                workspace.assets.animation_options[map],
+            )
+        };
+        let mut command = None;
+        egui::CollapsingHeader::new(format!("Animation options (submap {map:02X})"))
+            .id_salt("main-ow-animation-options")
+            .default_open(false)
+            .show(ui, |ui| {
+                let mut edited = current;
+                ui.add_enabled_ui(!stale, |ui| {
+                    ui.add_enabled_ui(installed, |ui| {
+                        for (label, feature) in [
+                            (
+                                Key::OverworldAnimationOriginalPalette,
+                                lm_graphics::ExAnimationFeature::PaletteAnimation,
+                            ),
+                            (
+                                Key::OverworldAnimationOriginalTiles,
+                                lm_graphics::ExAnimationFeature::VanillaAnimation,
+                            ),
+                            (
+                                Key::OverworldAnimationGlobalFeature,
+                                lm_graphics::ExAnimationFeature::GlobalExAnimation,
+                            ),
+                            (
+                                Key::OverworldAnimationMapFeature,
+                                lm_graphics::ExAnimationFeature::LevelExAnimation,
+                            ),
+                        ] {
+                            let mut enabled = edited.features.enabled(feature);
+                            if ui.checkbox(&mut enabled, ow_text(catalog, label)).changed() {
+                                edited.features.set_enabled(feature, enabled);
+                            }
+                        }
+                    });
+                    ui.checkbox(
+                        &mut edited.original_lightning,
+                        ow_text(catalog, Key::OverworldAnimationOriginalLightning),
+                    );
+                });
+                if edited != current
+                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                {
+                    push_main_undo(workspace);
+                    workspace.assets.animation_options[map] = edited;
+                    workspace.animation_options_revision =
+                        workspace.animation_options_revision.wrapping_add(1);
+                    self.rendered_key = None;
+                }
+                if !installed {
+                    ui.small(ow_text(catalog, Key::OverworldAnimationRuntimeRequired));
+                    if ui
+                        .add_enabled(
+                            !stale && !staged_any,
+                            egui::Button::new(ow_text(
+                                catalog,
+                                Key::OverworldAnimationInstallRuntime,
+                            )),
+                        )
+                        .clicked()
+                    {
+                        match self.prepare_main_animation_runtime_install() {
+                            Ok(cmd) => command = Some(cmd),
+                            Err(error) => self.error = Some(error),
+                        }
+                    }
+                    if staged_any {
+                        ui.small(ow_text(catalog, Key::OverworldAnimationInstallBlocked));
+                    }
+                }
+            });
+        command
+    }
+
+    fn main_submap_exanimation_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let map = self.composed_map.min(6);
+        let (installed, slot_count, current_record) = {
+            let Some(workspace) = self.main_layer2_workspace.as_ref() else {
+                return;
+            };
+            let installed = workspace.overworld_animation_auxiliary.is_some();
+            let anim = workspace.assets.submap_exanimations[map].as_ref();
+            let count = anim.map_or(0, |a| a.records.len());
+            let record = anim.and_then(|a| a.records.get(self.main_exanim_slot).cloned());
+            (installed, count, record)
+        };
+        let title = format!("Submap {map:02X} ExAnimation ({slot_count} slots)");
+        egui::CollapsingHeader::new(title)
+            .id_salt("main-ow-submap-exanimation")
+            .default_open(false)
+            .show(ui, |ui| {
+                if !installed {
+                    ui.small("Install the overworld animation runtime above to add or save custom submap ExAnimation slots.");
+                    return;
+                }
+                if slot_count > 0 && self.main_exanim_slot >= slot_count {
+                    self.main_exanim_slot = slot_count - 1;
+                    self.main_exanim_slot_loaded = None;
+                }
+                if slot_count > 0 {
+                    let prev = self.main_exanim_slot;
+                    ui.add(
+                        egui::Slider::new(&mut self.main_exanim_slot, 0..=slot_count - 1)
+                            .text("Slot"),
+                    );
+                    if self.main_exanim_slot != prev {
+                        self.main_exanim_slot_loaded = None;
+                    }
+                    if self.main_exanim_slot_loaded != Some((map, self.main_exanim_slot))
+                        && let Some(rec) = current_record.as_ref()
+                    {
+                        let modes = lifecycle::smw_exanimation_double_size_modes();
+                        let double = modes[usize::from(rec.trigger())];
+                        self.main_exanim_kind = format!("{:02X}", rec.kind());
+                        self.main_exanim_trigger = format!("{:02X}", rec.trigger());
+                        self.main_exanim_dest = format!("{:04X}", rec.destination());
+                        self.main_exanim_dest_flag = rec.destination_flag();
+                        self.main_exanim_frames = rec
+                            .frame_bytes(double)
+                            .iter()
+                            .map(|b| format!("{b:02X}"))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        self.main_exanim_slot_loaded = Some((map, self.main_exanim_slot));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        compact_path_field(ui, "Type", &mut self.main_exanim_kind);
+                        compact_path_field(ui, "Trig", &mut self.main_exanim_trigger);
+                        compact_path_field(ui, "Dst", &mut self.main_exanim_dest);
+                        ui.checkbox(&mut self.main_exanim_dest_flag, "Flag");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.small("Frames");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.main_exanim_frames)
+                                .desired_width(160.0)
+                                .hint_text("hex bytes"),
+                        );
+                    });
+                } else {
+                    ui.small("No custom ExAnimation slots on this submap yet.");
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(!stale && slot_count < 32, egui::Button::new("Add slot").small())
+                        .clicked()
+                        && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    {
+                        push_main_undo(workspace);
+                        let anim = workspace.assets.submap_exanimations[map].get_or_insert_with(
+                            || lm_graphics::CompactExAnimation {
+                                header_value: 0,
+                                setting: 0,
+                                trigger_mask: 0,
+                                trigger_values: [0; 16],
+                                records: Vec::new(),
+                            },
+                        );
+                        anim.records.push(lm_graphics::ExAnimationRecord::inactive());
+                        self.main_exanim_slot = anim.records.len() - 1;
+                        self.main_exanim_slot_loaded = None;
+                        workspace.submap_exanimations_revision =
+                            workspace.submap_exanimations_revision.wrapping_add(1);
+                        self.rendered_key = None;
+                    }
+                    if slot_count > 0
+                        && ui
+                            .add_enabled(!stale, egui::Button::new("Apply slot").small())
+                            .clicked()
+                    {
+                        match build_exanimation_record(
+                            &self.main_exanim_kind,
+                            &self.main_exanim_trigger,
+                            &self.main_exanim_dest,
+                            self.main_exanim_dest_flag,
+                            &self.main_exanim_frames,
+                        ) {
+                            Ok(record) => {
+                                if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+                                    push_main_undo(workspace);
+                                    if let Some(anim) =
+                                        workspace.assets.submap_exanimations[map].as_mut()
+                                        && let Some(slot) =
+                                            anim.records.get_mut(self.main_exanim_slot)
+                                    {
+                                        *slot = record;
+                                        workspace.submap_exanimations_revision = workspace
+                                            .submap_exanimations_revision
+                                            .wrapping_add(1);
+                                        self.rendered_key = None;
+                                    }
+                                }
+                            }
+                            Err(error) => self.error = Some(error),
+                        }
+                    }
+                    if slot_count > 0
+                        && ui
+                            .add_enabled(!stale, egui::Button::new("Remove").small())
+                            .clicked()
+                        && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    {
+                        push_main_undo(workspace);
+                        if let Some(anim) = workspace.assets.submap_exanimations[map].as_mut() {
+                            anim.records.remove(self.main_exanim_slot);
+                            if anim.records.is_empty() {
+                                workspace.assets.submap_exanimations[map] = None;
+                            }
+                        }
+                        self.main_exanim_slot = self.main_exanim_slot.saturating_sub(1);
+                        self.main_exanim_slot_loaded = None;
+                        workspace.submap_exanimations_revision =
+                            workspace.submap_exanimations_revision.wrapping_add(1);
+                        self.rendered_key = None;
+                    }
+                });
+            });
+    }
+
+    fn main_overworld_music_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let map = self.composed_map.min(6);
+        let Some(music) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.overworld_music)
+        else {
+            return;
+        };
+        let song_label = |track: u8| -> String {
+            if let Some(name) = lm_profile::OVERWORLD_SONG_LABELS.get(usize::from(track)) {
+                format!("{track:02X}: {name}")
+            } else {
+                format!("{track:02X}: Custom")
+            }
+        };
+        egui::CollapsingHeader::new(format!("Submap {map:02X} music"))
+            .id_salt("main-ow-submap-music")
+            .default_open(false)
+            .show(ui, |ui| {
+                let mut edited = music;
+                ui.add_enabled_ui(!stale, |ui| {
+                    for (id_salt, label, slot) in [
+                        ("main-ow-music-normal", "Normal", &mut edited.normal[map]),
+                        (
+                            "main-ow-music-special",
+                            "Special World",
+                            &mut edited.special_world[map],
+                        ),
+                    ] {
+                        ui.horizontal(|ui| {
+                            ui.small(label);
+                            egui::ComboBox::from_id_salt(id_salt)
+                                .width(150.0)
+                                .selected_text(song_label(*slot))
+                                .show_ui(ui, |ui| {
+                                    for (idx, name) in
+                                        lm_profile::OVERWORLD_SONG_LABELS.iter().enumerate()
+                                    {
+                                        ui.selectable_value(
+                                            slot,
+                                            idx as u8,
+                                            format!("{idx:02X}: {name}"),
+                                        );
+                                    }
+                                });
+                            ui.add(
+                                egui::DragValue::new(slot)
+                                    .range(0..=0xfe)
+                                    .hexadecimal(2, false, true),
+                            );
+                        });
+                    }
+                });
+                if edited != music
+                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                {
+                    push_main_undo(workspace);
+                    workspace.overworld_music = Some(edited);
+                    workspace.overworld_music_revision =
+                        workspace.overworld_music_revision.wrapping_add(1);
+                }
+            });
+    }
+
+    fn main_overworld_gameplay_options_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let Some(current) = self
+            .main_layer2_workspace
+            .as_ref()
+            .and_then(|w| w.gameplay_options.clone())
+        else {
+            return;
+        };
+        if !self.ghost_events_loaded {
+            self.ghost_events_text = current
+                .forest_ghost_events
+                .iter()
+                .map(|e| format!("{e:02X}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.ghost_events_loaded = true;
+        }
+        egui::CollapsingHeader::new("Overworld gameplay options")
+            .id_salt("main-ow-gameplay-options")
+            .default_open(false)
+            .show(ui, |ui| {
+                let mut edited = current.clone();
+                ui.add_enabled_ui(!stale, |ui| {
+                    ui.checkbox(
+                        &mut edited.allow_start_select_exit,
+                        "Allow Start+Select exit from passed levels",
+                    );
+                    ui.checkbox(
+                        &mut edited.allow_main_map_start_scroll,
+                        "Allow Start scrolling on main map",
+                    );
+                    ui.checkbox(
+                        &mut edited.allow_default_layer1_paths,
+                        "Allow 5 hardcoded default Layer 1 paths",
+                    );
+                    ui.checkbox(&mut edited.allow_life_exchange, "Allow life exchange");
+                    ui.add_enabled(
+                        edited.allow_life_exchange,
+                        egui::Checkbox::new(
+                            &mut edited.allow_lr_life_exchange,
+                            "Allow L/R life exchange",
+                        ),
+                    );
+                    ui.checkbox(
+                        &mut edited.allow_lr_destroyed_level_reentry,
+                        "Allow L+R re-entering destroyed levels",
+                    );
+                    ui.checkbox(
+                        &mut edited.allow_level_24_coin_time_exit,
+                        "Allow level 24 coin/time pipe adjustment",
+                    );
+                    ui.checkbox(
+                        &mut edited.auto_save_prompt_on_special_levels,
+                        "Auto save prompt on castles/ghost houses/switches",
+                    );
+                    ui.checkbox(
+                        &mut edited.save_luigi_position_separately,
+                        "Save Luigi's overworld position separately",
+                    );
+                    ui.checkbox(
+                        &mut edited.enable_sprite_palette_cf_translucency,
+                        "Enable sprite palette C-F translucency",
+                    );
+                    ui.separator();
+                    ui.checkbox(
+                        &mut edited.disable_layer2_path_fade,
+                        "Disable Layer 2 event path fade effect",
+                    );
+                    if edited.disable_layer2_path_fade {
+                        ui.horizontal(|ui| {
+                            ui.small("Path reveal speed:");
+                            egui::ComboBox::from_id_salt("main-ow-path-reveal-speed")
+                                .width(72.0)
+                                .selected_text(format!("{}", edited.layer2_path_reveal_speed))
+                                .show_ui(ui, |ui| {
+                                    for speed in lm_profile::OVERWORLD_PATH_REVEAL_SPEEDS {
+                                        ui.selectable_value(
+                                            &mut edited.layer2_path_reveal_speed,
+                                            speed,
+                                            format!("{speed}"),
+                                        );
+                                    }
+                                });
+                        });
+                    }
+                    ui.checkbox(
+                        &mut edited.lightning_uses_shared_palette,
+                        "Lightning reads colors from shared ROM palette",
+                    );
+                    ui.separator();
+                    ui.checkbox(
+                        &mut edited.forest_ghost_events_enabled,
+                        "Forest of Illusion ghost event gate",
+                    );
+                    if edited.forest_ghost_events_enabled {
+                        ui.horizontal(|ui| {
+                            ui.small("Events (hex, group of 8):");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.ghost_events_text)
+                                    .desired_width(110.0)
+                                    .hint_text("10, 11"),
+                            );
+                            if ui.small_button("Apply").clicked() {
+                                let parsed = self
+                                    .ghost_events_text
+                                    .split(|c: char| c == ',' || c.is_ascii_whitespace())
+                                    .filter(|s| !s.is_empty())
+                                    .map(|s| level_editor_forms::parse_hex_u8(s, "ghost event"))
+                                    .collect::<Result<Vec<u8>, String>>();
+                                match parsed {
+                                    Ok(events) => {
+                                        match lm_profile::encode_forest_ghost_events(&events) {
+                                            Ok((off, mask)) => {
+                                                edited.forest_ghost_events =
+                                                    lm_profile::decode_forest_ghost_events(
+                                                        off, mask,
+                                                    );
+                                                self.ghost_events_loaded = false;
+                                            }
+                                            Err(error) => self.error = Some(error.to_string()),
+                                        }
+                                    }
+                                    Err(error) => self.error = Some(error),
+                                }
+                            }
+                        });
+                    }
+                });
+                if edited != current
+                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                {
+                    push_main_undo(workspace);
+                    workspace.gameplay_options = Some(edited);
+                    workspace.gameplay_options_revision =
+                        workspace.gameplay_options_revision.wrapping_add(1);
+                }
+            });
+    }
+
+    fn main_layer2_event_tiles_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let Some((group_count, total_placements, split_threshold, block_6x6, block_2x2)) =
+            self.main_layer2_workspace.as_ref().and_then(|w| {
+                let buf = w.layer2_event_tiles.as_ref()?;
+                let groups = w.layer2_event_groups.as_ref()?;
+                Some((
+                    groups.events.len(),
+                    groups.total_placements(),
+                    buf.split_threshold,
+                    buf.block_count_6x6(),
+                    buf.block_count_2x2(),
+                ))
+            })
+        else {
+            return;
+        };
+        if group_count == 0 {
+            return;
+        }
+        self.l2_event_active_event = self.l2_event_active_event.min(group_count - 1);
+        let max_blocks = if self.l2_event_use_2x2 {
+            block_2x2
+        } else {
+            block_6x6
+        };
+        if max_blocks > 0 {
+            self.l2_event_block_index = self.l2_event_block_index.min(max_blocks - 1);
+        } else {
+            self.l2_event_block_index = 0;
+        }
+        let dim = if self.l2_event_use_2x2 {
+            2usize
+        } else {
+            6usize
+        };
+        let cell_count = dim * dim;
+        self.l2_event_selected_cell = self.l2_event_selected_cell.min(cell_count - 1);
+
+        egui::CollapsingHeader::new(format!(
+            "Layer 2 event tiles ({total_placements} · {group_count} ev)"
+        ))
+        .id_salt("main-ow-l2-event-tiles")
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.small("Event:");
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut self.l2_event_active_event)
+                            .range(0..=group_count - 1)
+                            .hexadecimal(2, false, true),
+                    )
+                    .changed()
+                {
+                    self.selected_event_reveal = self.l2_event_active_event;
+                    self.rendered_key = None;
+                }
+                if ui
+                    .add_enabled(
+                        !stale,
+                        egui::SelectableLabel::new(
+                            self.paint_tool == MapPaintTool::Layer2EventTile,
+                            "Place on map",
+                        ),
+                    )
+                    .on_hover_text("Click the overworld map to stamp this 6×6 or 2×2 event tile into the active event")
+                    .clicked()
+                {
+                    self.paint_tool = if self.paint_tool == MapPaintTool::Layer2EventTile {
+                        MapPaintTool::Select
+                    } else {
+                        MapPaintTool::Layer2EventTile
+                    };
+                }
+                if group_count <= lm_profile::OVERWORLD_L2_EVENT_VANILLA_GROUPS
+                    && ui
+                        .add_enabled(!stale, egui::Button::new("Expand to 255"))
+                        .on_hover_text("Expand Layer 2 event range groups from 120 (00–77) to 255 (00–FE)")
+                        .clicked()
+                    && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    && let Some(groups) = workspace.layer2_event_groups.as_mut()
+                {
+                    let mut updated = groups.clone();
+                    updated
+                        .events
+                        .resize_with(lm_profile::OVERWORLD_L2_EVENT_MAX_GROUPS, Vec::new);
+                    push_main_undo(workspace);
+                    workspace.layer2_event_groups = Some(updated);
+                    workspace.layer2_event_groups_revision =
+                        workspace.layer2_event_groups_revision.wrapping_add(1);
+                }
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .selectable_label(!self.l2_event_use_2x2, format!("6×6 ({block_6x6})"))
+                    .clicked()
+                {
+                    self.l2_event_use_2x2 = false;
+                    self.l2_event_block_index = 0;
+                    self.l2_event_selected_cell = 0;
+                    self.l2_event_cell_loaded = None;
+                    self.l2_event_block_rendered_key = None;
+                }
+                if ui
+                    .selectable_label(self.l2_event_use_2x2, format!("2×2 ({block_2x2})"))
+                    .clicked()
+                {
+                    self.l2_event_use_2x2 = true;
+                    self.l2_event_block_index = 0;
+                    self.l2_event_selected_cell = 0;
+                    self.l2_event_cell_loaded = None;
+                    self.l2_event_block_rendered_key = None;
+                }
+                if max_blocks > 0 {
+                    ui.small("Block:");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut self.l2_event_block_index)
+                                .range(0..=max_blocks - 1)
+                                .hexadecimal(3, false, true),
+                        )
+                        .changed()
+                    {
+                        self.l2_event_cell_loaded = None;
+                        self.l2_event_block_rendered_key = None;
+                    }
+                }
+            });
+
+            let source_offset = if self.l2_event_use_2x2 {
+                split_threshold.saturating_add((self.l2_event_block_index * 4) as u16)
+            } else {
+                (self.l2_event_block_index * 36) as u16
+            };
+            ui.small(format!(
+                "Source offset: {source_offset:04X} (split @ {split_threshold:04X})"
+            ));
+
+            // Render live preview thumbnail of the selected 6x6 or 2x2 event tile block.
+            if let Some(workspace) = self.main_layer2_workspace.as_ref()
+                && let Some(buffer) = workspace.layer2_event_tiles.as_ref()
+            {
+                let rev = workspace.layer2_event_tiles_revision
+                    ^ workspace.palette_revision.rotate_left(17)
+                    ^ workspace.gfx_revision.rotate_left(33);
+                let key = (
+                    rev,
+                    source_offset,
+                    self.composed_map,
+                    self.special_world_palette,
+                );
+                if self.l2_event_block_rendered_key != Some(key) {
+                    let palette =
+                        active_main_palette(workspace, self.composed_map, self.special_world_palette);
+                    self.l2_event_block_texture = Some(
+                        overworld_editor_render::render_layer2_event_tile_block_texture(
+                            ui.ctx(),
+                            buffer,
+                            source_offset,
+                            &palette,
+                            &workspace.assets,
+                        ),
+                    );
+                    self.l2_event_block_rendered_key = Some(key);
+                }
+                let cell_word = buffer
+                    .tiles
+                    .get(usize::from(source_offset) + self.l2_event_selected_cell)
+                    .copied()
+                    .unwrap_or(lm_profile::OVERWORLD_L2_EVENT_TILE_BLANK);
+                if self.l2_event_cell_loaded != Some((source_offset, self.l2_event_selected_cell)) {
+                    self.l2_event_cell_word_text = format!("{cell_word:04X}");
+                    self.l2_event_cell_loaded = Some((source_offset, self.l2_event_selected_cell));
+                }
+            }
+
+            if let Some(tex) = self.l2_event_block_texture.as_ref() {
+                let scale = if dim == 2 { 4.0 } else { 2.5 };
+                let size = egui::vec2((dim * 8) as f32 * scale, (dim * 8) as f32 * scale);
+                let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                ui.painter().image(
+                    tex.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+                let cell_px = size.x / dim as f32;
+                let cx = self.l2_event_selected_cell % dim;
+                let cy = self.l2_event_selected_cell / dim;
+                let sel_rect = egui::Rect::from_min_size(
+                    rect.min + egui::vec2(cx as f32 * cell_px, cy as f32 * cell_px),
+                    egui::vec2(cell_px, cell_px),
+                );
+                ui.painter().rect_stroke(
+                    sel_rect,
+                    0.0,
+                    egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 220, 70)),
+                    egui::StrokeKind::Inside,
+                );
+                if response.clicked()
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let rel = pos - rect.min;
+                    let col = ((rel.x / cell_px).floor() as usize).min(dim - 1);
+                    let row = ((rel.y / cell_px).floor() as usize).min(dim - 1);
+                    self.l2_event_selected_cell = row * dim + col;
+                    self.l2_event_cell_loaded = None;
+                }
+            }
+
+            // Edit the selected 8x8 tile word inside this event block.
+            ui.add_enabled_ui(!stale, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.small(format!(
+                        "Cell ({},{}):",
+                        self.l2_event_selected_cell % dim,
+                        self.l2_event_selected_cell / dim
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.l2_event_cell_word_text)
+                            .desired_width(48.0),
+                    );
+                    let mut write_word: Option<u16> = None;
+                    if ui.small_button("Set").clicked() {
+                        match level_editor_forms::parse_hex_u16(
+                            self.l2_event_cell_word_text.trim(),
+                            "event tile word",
+                        ) {
+                            Ok(w) => write_word = Some(w),
+                            Err(e) => self.error = Some(e),
+                        }
+                    }
+                    if ui.small_button("Use L2 brush").clicked() {
+                        let brush_text = if self.active_tile.is_empty() {
+                            self.tile.as_str()
+                        } else {
+                            self.active_tile.as_str()
+                        };
+                        if let Ok(w) =
+                            level_editor_forms::parse_hex_u16(brush_text.trim(), "L2 tile")
+                        {
+                            write_word = Some(w);
+                        }
+                    }
+                    if ui.small_button("Blank").clicked() {
+                        write_word = Some(lm_profile::OVERWORLD_L2_EVENT_TILE_BLANK);
+                    }
+                    if let Some(word) = write_word
+                        && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                        && let Some(buffer) = workspace.layer2_event_tiles.as_ref()
+                    {
+                        let idx = usize::from(source_offset) + self.l2_event_selected_cell;
+                        if idx < buffer.tiles.len() && buffer.tiles[idx] != word {
+                            push_main_undo(workspace);
+                            workspace
+                                .layer2_event_tiles
+                                .as_mut()
+                                .expect("checked")
+                                .tiles[idx] = word;
+                            workspace.layer2_event_tiles_revision =
+                                workspace.layer2_event_tiles_revision.wrapping_add(1);
+                            self.l2_event_cell_loaded = None;
+                            self.l2_event_block_rendered_key = None;
+                            self.rendered_key = None;
+                        }
+                    }
+                });
+            });
+
+            // Placements list for the active event.
+            ui.separator();
+            let placements = self
+                .main_layer2_workspace
+                .as_ref()
+                .and_then(|w| w.layer2_event_groups.as_ref())
+                .and_then(|g| g.events.get(self.l2_event_active_event))
+                .cloned()
+                .unwrap_or_default();
+            ui.small(format!(
+                "Event {:02X} placements ({}):",
+                self.l2_event_active_event,
+                placements.len()
+            ));
+            let mut action: Option<(usize, i8)> = None; // -1 up, +1 down, 0 delete
+            egui::ScrollArea::vertical()
+                .id_salt("main-ow-l2-event-placements")
+                .max_height(130.0)
+                .show(ui, |ui| {
+                    for (idx, p) in placements.iter().enumerate() {
+                        let coord = lm_profile::layer2_dest_offset_to_canvas(p.dest_offset)
+                            .map(|(x, y)| format!("({x:02},{y:02})"))
+                            .unwrap_or_else(|| "??".into());
+                        let kind = if p.source_offset < split_threshold {
+                            "6×6"
+                        } else {
+                            "2×2"
+                        };
+                        ui.horizontal(|ui| {
+                            ui.small(format!(
+                                "#{idx}: {kind} src {:04X} -> dst {:04X} {coord}",
+                                p.source_offset, p.dest_offset
+                            ));
+                            if idx > 0 && ui.add_enabled(!stale, egui::Button::new("↑")).clicked() {
+                                action = Some((idx, -1));
+                            }
+                            if idx + 1 < placements.len()
+                                && ui.add_enabled(!stale, egui::Button::new("↓")).clicked()
+                            {
+                                action = Some((idx, 1));
+                            }
+                            if ui.add_enabled(!stale, egui::Button::new("×")).clicked() {
+                                action = Some((idx, 0));
+                            }
+                        });
+                    }
+                    if placements.is_empty() {
+                        ui.small("No Layer 2 placements on this event.");
+                    }
+                });
+            if let Some((idx, op)) = action
+                && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                && let Some(groups) = workspace.layer2_event_groups.as_ref()
+                && self.l2_event_active_event < groups.events.len()
+            {
+                let mut updated = groups.clone();
+                let list = &mut updated.events[self.l2_event_active_event];
+                if idx < list.len() {
+                    match op {
+                        -1 if idx > 0 => list.swap(idx, idx - 1),
+                        1 if idx + 1 < list.len() => list.swap(idx, idx + 1),
+                        0 => {
+                            list.remove(idx);
+                        }
+                        _ => {}
+                    }
+                    push_main_undo(workspace);
+                    workspace.layer2_event_groups = Some(updated);
+                    workspace.layer2_event_groups_revision =
+                        workspace.layer2_event_groups_revision.wrapping_add(1);
+                    self.rendered_key = None;
+                }
+            }
+        });
+    }
+
+    fn main_silent_events_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
+        let Some((records, is_grouped, pending_upgrade)) =
+            self.main_layer2_workspace.as_ref().and_then(|w| {
+                w.silent_events.as_ref().map(|table| {
+                    (
+                        table.records.clone(),
+                        w.silent_events_grouped,
+                        w.silent_events_upgrade_grouped,
+                    )
+                })
+            })
+        else {
+            return;
+        };
+        let storage_label = if is_grouped || pending_upgrade {
+            "Grouped"
+        } else {
+            "Legacy"
+        };
+        egui::CollapsingHeader::new(format!(
+            "Silent events ({} · {storage_label})",
+            records.len()
+        ))
+        .id_salt("main-ow-silent-events")
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if !is_grouped && !pending_upgrade {
+                    if ui
+                        .add_enabled(!stale, egui::Button::new("Upgrade to Grouped format"))
+                        .on_hover_text(
+                            "Install Lunar Magic's grouped silent-event runtime ($A0 bytes, supports >256 records)",
+                        )
+                        .clicked()
+                        && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                    {
+                        push_main_undo(workspace);
+                        workspace.silent_events_upgrade_grouped = true;
+                        workspace.silent_events_revision =
+                            workspace.silent_events_revision.wrapping_add(1);
+                    }
+                }
+                let mut filter_enabled = self.silent_event_filter.is_some();
+                if ui.checkbox(&mut filter_enabled, "Filter event").changed() {
+                    self.silent_event_filter = filter_enabled.then_some(self.silent_event_new_event);
+                }
+                if let Some(filter) = self.silent_event_filter.as_mut() {
+                    ui.add(
+                        egui::DragValue::new(filter)
+                            .range(0..=0xfe)
+                            .hexadecimal(2, false, true),
+                    );
+                }
+            });
+            ui.separator();
+            ui.add_enabled_ui(!stale, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.small("Ev:");
+                    ui.add(
+                        egui::DragValue::new(&mut self.silent_event_new_event)
+                            .range(0..=0xfe)
+                            .hexadecimal(2, false, true),
+                    );
+                    ui.checkbox(&mut self.silent_event_new_layer2, "Layer 2");
+                    ui.small("Src:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.silent_event_new_source)
+                            .desired_width(44.0)
+                            .hint_text("0055"),
+                    );
+                    ui.small("Dst:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.silent_event_new_dest)
+                            .desired_width(44.0)
+                            .hint_text("0000"),
+                    );
+                    if !self.silent_event_new_layer2
+                        && self.layer == 0
+                        && let Some(cell) = layer1_cell_index(self.x, self.y)
+                        && ui.small_button("Use L1 cell").clicked()
+                    {
+                        self.silent_event_new_dest = format!("{cell:04X}");
+                    }
+                    if ui.small_button("Add").clicked() {
+                        let parsed = (
+                            level_editor_forms::parse_hex_u16(
+                                if self.silent_event_new_source.trim().is_empty() {
+                                    "0"
+                                } else {
+                                    self.silent_event_new_source.trim()
+                                },
+                                "silent event source tile",
+                            ),
+                            level_editor_forms::parse_hex_u16(
+                                if self.silent_event_new_dest.trim().is_empty() {
+                                    "0"
+                                } else {
+                                    self.silent_event_new_dest.trim()
+                                },
+                                "silent event destination",
+                            ),
+                        );
+                        match parsed {
+                            (Ok(source_tile), Ok(destination_tile)) => {
+                                let record = lm_profile::OverworldSilentEventRecord {
+                                    event_index: self.silent_event_new_event,
+                                    flags: u8::from(self.silent_event_new_layer2),
+                                    source_tile,
+                                    destination_tile,
+                                };
+                                match record.validate() {
+                                    Ok(()) => {
+                                        if let Some(workspace) =
+                                            self.main_layer2_workspace.as_mut()
+                                            && let Some(table) = workspace.silent_events.as_mut()
+                                        {
+                                            let mut updated = table.clone();
+                                            updated.records.push(record);
+                                            push_main_undo(workspace);
+                                            workspace.silent_events = Some(updated);
+                                            workspace.silent_events_revision =
+                                                workspace.silent_events_revision.wrapping_add(1);
+                                            self.rendered_key = None;
+                                        }
+                                    }
+                                    Err(error) => self.error = Some(error.to_string()),
+                                }
+                            }
+                            (Err(error), _) | (_, Err(error)) => self.error = Some(error),
+                        }
+                    }
+                });
+            });
+            ui.separator();
+            let mut remove_index: Option<usize> = None;
+            egui::ScrollArea::vertical()
+                .id_salt("main-ow-silent-events-list")
+                .max_height(150.0)
+                .show(ui, |ui| {
+                    let mut shown = 0usize;
+                    for (idx, record) in records.iter().enumerate() {
+                        if let Some(filter) = self.silent_event_filter
+                            && record.event_index != filter
+                        {
+                            continue;
+                        }
+                        shown += 1;
+                        ui.horizontal(|ui| {
+                            ui.small(format!(
+                                "Ev {:02X} · {} · src {:04X} -> dst {:04X}",
+                                record.event_index,
+                                if record.is_layer2() { "L2" } else { "L1" },
+                                record.source_tile,
+                                record.destination_tile
+                            ));
+                            if ui.add_enabled(!stale, egui::Button::new("×")).clicked() {
+                                remove_index = Some(idx);
+                            }
+                        });
+                    }
+                    if shown == 0 {
+                        ui.small("No matching silent event records.");
+                    }
+                });
+            if let Some(idx) = remove_index
+                && let Some(workspace) = self.main_layer2_workspace.as_mut()
+                && let Some(table) = workspace.silent_events.as_mut()
+                && idx < table.records.len()
+            {
+                let mut updated = table.clone();
+                updated.records.remove(idx);
+                push_main_undo(workspace);
+                workspace.silent_events = Some(updated);
+                workspace.silent_events_revision =
+                    workspace.silent_events_revision.wrapping_add(1);
+                self.rendered_key = None;
+            }
+        });
     }
 
     fn main_player_start_controls(&mut self, ui: &mut egui::Ui, stale: bool) {
@@ -5707,6 +8795,7 @@ impl RomOverworldEditor {
                 ("Warps", OverworldSubeditor::Warps),
                 ("Path links", OverworldSubeditor::PathLinks),
                 ("Player starts", OverworldSubeditor::PlayerStarts),
+                ("Boss messages", OverworldSubeditor::BossSequences),
             ] {
                 if ui.small_button(label).clicked() {
                     self.pending_subeditor = Some(target);
@@ -5728,6 +8817,7 @@ impl RomOverworldEditor {
         let mut toggle_layer = false;
         let mut toggle_grid = false;
         let mut toggle_anim = false;
+        let mut select_all_sprites = false;
         let mut tool = None;
         context.input(|input| {
             let cmd = input.modifiers.command || input.modifiers.ctrl;
@@ -5742,6 +8832,10 @@ impl RomOverworldEditor {
             }
             if cmd && input.key_pressed(egui::Key::Y) {
                 redo = true;
+                return;
+            }
+            if cmd && input.key_pressed(egui::Key::A) {
+                select_all_sprites = true;
                 return;
             }
             if cmd && input.key_pressed(egui::Key::C) {
@@ -5771,6 +8865,8 @@ impl RomOverworldEditor {
                 tool = Some(MapPaintTool::Replace);
             } else if input.key_pressed(egui::Key::Num6) {
                 tool = Some(MapPaintTool::Marquee);
+            } else if input.key_pressed(egui::Key::Num7) {
+                tool = Some(MapPaintTool::NativeSprite);
             } else if input.key_pressed(egui::Key::L) {
                 toggle_layer = true;
             } else if input.key_pressed(egui::Key::G) {
@@ -5793,6 +8889,18 @@ impl RomOverworldEditor {
             self.undo_main_overworld();
         } else if redo {
             self.redo_main_overworld();
+        } else if select_all_sprites && self.paint_tool == MapPaintTool::NativeSprite {
+            let map = self.composed_map.min(6);
+            if let Some(count) = self
+                .main_layer2_workspace
+                .as_ref()
+                .and_then(|w| w.native_sprites.as_ref())
+                .and_then(|s| s.table().maps.get(map))
+                .map(Vec::len)
+            {
+                self.native_sprite.map = map;
+                self.native_sprite_selection = (0..count).collect();
+            }
         } else if copy {
             self.copy_marquee_selection();
         } else if cut {
@@ -5828,11 +8936,20 @@ impl RomOverworldEditor {
             self.animation_preview_origin = None;
             self.rendered_key = None;
         } else if clear_sel_tiles {
-            self.clear_marquee_selection();
+            if self.paint_tool == MapPaintTool::NativeSprite {
+                if let Err(error) = self.delete_main_sprite_selection() {
+                    self.error = Some(error);
+                }
+            } else {
+                self.clear_marquee_selection();
+            }
         } else if clear_selection {
             self.tile_selection = None;
             self.tile_clipboard = None;
             self.paint_anchor = None;
+            self.native_sprite_selection.clear();
+            self.native_sprite_marquee = None;
+            self.native_sprite_drag = None;
         }
     }
 
@@ -6791,13 +9908,32 @@ fn snapshot_main_workspace(workspace: &MainLayer2Workspace) -> MainOverworldSnap
         paths: workspace.paths.clone(),
         layer1_map16: workspace.layer1_map16.clone(),
         player_starts: workspace.player_starts.clone(),
+        warps: workspace.warps.clone(),
+        event_numbers: workspace.event_numbers.clone(),
+        level_names: workspace.level_names.clone(),
+        event_tilemaps: workspace.event_tilemaps.clone(),
+        special_events: workspace.special_events.clone(),
+        messages: workspace.messages.clone(),
         palette_overrides: workspace.palette_overrides.clone(),
+        custom_palettes: workspace.custom_palettes.clone(),
+        silent_events: workspace.silent_events.clone(),
+        silent_events_upgrade_grouped: workspace.silent_events_upgrade_grouped,
+        layer2_event_tiles: workspace.layer2_event_tiles.clone(),
+        layer2_event_groups: workspace.layer2_event_groups.clone(),
         gfx1c_override: workspace.gfx1c_override.clone(),
         gfx1d_override: workspace.gfx1d_override.clone(),
         gfx1e_override: workspace.gfx1e_override.clone(),
         overworld_settings: workspace.overworld_settings.clone(),
         exgfx_overrides: workspace.exgfx_overrides.clone(),
         event_reveals: workspace.event_reveals.clone(),
+        native_sprites_table: workspace
+            .native_sprites
+            .as_ref()
+            .map(|sprites| sprites.table().clone()),
+        animation_options: workspace.assets.animation_options,
+        submap_exanimations: workspace.assets.submap_exanimations.clone(),
+        overworld_music: workspace.overworld_music,
+        gameplay_options: workspace.gameplay_options.clone(),
     }
 }
 
@@ -6853,16 +9989,200 @@ fn sync_main_gfx_overrides(workspace: &mut MainLayer2Workspace, submap: usize) {
     workspace.active_vram_submap = submap;
 }
 
-fn active_main_palette(workspace: &MainLayer2Workspace, map: usize) -> Palette {
+fn active_main_palette(
+    workspace: &MainLayer2Workspace,
+    map: usize,
+    special_world: bool,
+) -> Palette {
+    if let Some(custom) = workspace.custom_palettes.as_ref() {
+        let words = custom.palette_for(map, special_world);
+        return Palette {
+            colors: words.iter().copied().map(Bgr555).collect(),
+        };
+    }
+    let slot = lm_profile::CustomOverworldPaletteTable::slot_index(map, special_world);
     if let Some(override_palette) = workspace
         .palette_overrides
-        .get(map)
+        .get(slot)
         .and_then(Option::as_ref)
     {
         return override_palette.clone();
     }
-    lifecycle::load_vanilla_overworld_palette(&workspace.image, workspace.controller.mapper(), map)
-        .unwrap_or_else(|_| workspace.palette.clone())
+    lifecycle::load_vanilla_overworld_palette_for_mode(
+        &workspace.image,
+        workspace.controller.mapper(),
+        map,
+        special_world,
+    )
+    .unwrap_or_else(|_| workspace.palette.clone())
+}
+
+fn set_active_main_palette(
+    workspace: &mut MainLayer2Workspace,
+    map: usize,
+    special_world: bool,
+    palette: Palette,
+) {
+    if let Some(custom) = workspace.custom_palettes.as_mut() {
+        let target = custom.palette_for_mut(map, special_world);
+        for (dst, src) in target.iter_mut().zip(palette.colors.iter()) {
+            *dst = src.0 & 0x7fff;
+        }
+    } else {
+        let slot = lm_profile::CustomOverworldPaletteTable::slot_index(map, special_world);
+        workspace.palette_overrides[slot] = Some(palette);
+    }
+    workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+}
+
+fn seed_custom_overworld_palettes(
+    workspace: &MainLayer2Workspace,
+) -> lm_profile::CustomOverworldPaletteTable {
+    let mut table = lm_profile::CustomOverworldPaletteTable::default();
+    for special_world in [false, true] {
+        for submap in 0..7 {
+            let pal = active_main_palette(workspace, submap, special_world);
+            let dst = table.palette_for_mut(submap, special_world);
+            for (slot, color) in dst.iter_mut().zip(pal.colors.iter()) {
+                *slot = color.0 & 0x7fff;
+            }
+        }
+    }
+    table
+}
+
+fn selected_l2_event_source_offset(
+    buffer: &lm_profile::OverworldLayer2EventTileBuffer,
+    use_2x2: bool,
+    block_index: usize,
+) -> u16 {
+    if use_2x2 {
+        let max_idx = buffer.block_count_2x2().saturating_sub(1);
+        buffer
+            .split_threshold
+            .saturating_add((block_index.min(max_idx) * 4) as u16)
+    } else {
+        let max_idx = buffer.block_count_6x6().saturating_sub(1);
+        (block_index.min(max_idx) * 36) as u16
+    }
+}
+
+fn effective_main_layer1(
+    workspace: &MainLayer2Workspace,
+    preview_events: Option<usize>,
+) -> std::borrow::Cow<'_, lm_overworld::OverworldLayer> {
+    let Some(limit) = preview_events.filter(|&n| n > 0) else {
+        return std::borrow::Cow::Borrowed(&workspace.layer1);
+    };
+    let has_silent = workspace.silent_events.as_ref().is_some_and(|silent| {
+        silent
+            .records
+            .iter()
+            .any(|r| !r.is_layer2() && usize::from(r.event_index) < limit)
+    });
+    let has_rules = workspace.event_reveal_rules.is_some()
+        && (workspace.event_reveals.is_some() || workspace.special_events.is_some());
+    if !has_silent && !has_rules {
+        return std::borrow::Cow::Borrowed(&workspace.layer1);
+    }
+    let mut layer = workspace.layer1.clone();
+    let special_sources: Option<[u16; 24]> = workspace
+        .special_events
+        .as_ref()
+        .map(|s| std::array::from_fn(|i| s.reveals.get(i).map_or(0, |r| r.source_tile)));
+    // Apply events 0..limit in ascending order matching BuildOverworldEventTileRenderState ($00559C00).
+    for ev in 0..limit {
+        if let Some(rules) = workspace.event_reveal_rules.as_ref() {
+            let main_source = workspace
+                .event_reveals
+                .as_ref()
+                .and_then(|t| t.entries.get(ev))
+                .map(|e| e.source_tile);
+            lm_profile::apply_layer1_event_reveal_rules(
+                &mut layer,
+                ev,
+                rules,
+                main_source,
+                special_sources.as_ref(),
+            );
+        }
+        if let Some(silent) = workspace.silent_events.as_ref() {
+            for record in &silent.records {
+                if record.is_layer2() || usize::from(record.event_index) != ev {
+                    continue;
+                }
+                let cell = usize::from(record.destination_tile);
+                if cell >= 0x800 {
+                    continue;
+                }
+                let plane = cell / 0x400;
+                let rem = cell % 0x400;
+                let screen = rem / 0x100;
+                let within = rem % 0x100;
+                let x = plane * 32 + (screen % 2) * 16 + (within % 16);
+                let y = (screen / 2) * 16 + (within / 16);
+                if x < layer.width && y < layer.height {
+                    layer.tiles[y * layer.width + x] = record.source_tile;
+                }
+            }
+        }
+    }
+    std::borrow::Cow::Owned(layer)
+}
+
+fn effective_main_layer2(
+    workspace: &MainLayer2Workspace,
+    preview_events: Option<usize>,
+) -> std::borrow::Cow<'_, lm_overworld::OverworldLayer> {
+    let Some(limit) = preview_events.filter(|&n| n > 0) else {
+        return std::borrow::Cow::Borrowed(workspace.controller.layer());
+    };
+    let Some(buffer) = workspace.layer2_event_tiles.as_ref() else {
+        return std::borrow::Cow::Borrowed(workspace.controller.layer());
+    };
+    let has_group_placements = workspace.layer2_event_groups.as_ref().is_some_and(|g| {
+        g.events
+            .iter()
+            .take(limit)
+            .any(|placements| !placements.is_empty())
+    });
+    let has_l2_silent = workspace.silent_events.as_ref().is_some_and(|silent| {
+        silent
+            .records
+            .iter()
+            .any(|r| r.is_layer2() && usize::from(r.event_index) < limit)
+    });
+    if !has_group_placements && !has_l2_silent {
+        return std::borrow::Cow::Borrowed(workspace.controller.layer());
+    }
+    let mut layer = workspace.controller.layer().clone();
+    for ev in 0..limit {
+        if let Some(groups) = workspace.layer2_event_groups.as_ref()
+            && let Some(placements) = groups.events.get(ev)
+        {
+            for placement in placements {
+                lm_profile::apply_layer2_event_tile(
+                    &mut layer,
+                    buffer,
+                    placement.source_offset,
+                    placement.dest_offset,
+                );
+            }
+        }
+        if let Some(silent) = workspace.silent_events.as_ref() {
+            for record in &silent.records {
+                if record.is_layer2() && usize::from(record.event_index) == ev {
+                    lm_profile::apply_layer2_event_tile(
+                        &mut layer,
+                        buffer,
+                        record.source_tile,
+                        record.destination_tile,
+                    );
+                }
+            }
+        }
+    }
+    std::borrow::Cow::Owned(layer)
 }
 
 fn vanilla_overworld_palette_region(index: usize) -> Option<&'static str> {
@@ -6879,6 +10199,36 @@ fn vanilla_overworld_palette_region(index: usize) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn encode_warp_source_endpoint(
+    submap: usize,
+    x_tile: usize,
+    y_tile: usize,
+) -> Option<OverworldWarpEndpoint> {
+    if submap >= 7 || x_tile >= 32 || y_tile >= 32 {
+        return None;
+    }
+    Some(OverworldWarpEndpoint {
+        packed_vertical: (u16::try_from(submap).ok()? << 8) | u16::try_from(y_tile).ok()?,
+        horizontal_tile: u16::try_from(x_tile).ok()?,
+    })
+}
+
+fn encode_warp_dest_endpoint(
+    submap: usize,
+    x_tile: usize,
+    y_tile: usize,
+) -> Option<OverworldWarpEndpoint> {
+    if submap >= 7 || x_tile >= 32 || y_tile >= 32 {
+        return None;
+    }
+    Some(OverworldWarpEndpoint {
+        packed_vertical: (u16::try_from(submap).ok()? << 9)
+            | (u16::try_from(y_tile).ok()? << 4)
+            | 8,
+        horizontal_tile: (u16::try_from(x_tile).ok()? << 4) | 8,
+    })
 }
 
 fn decode_warp_source_pixel(endpoint: OverworldWarpEndpoint) -> Option<(usize, usize, usize)> {
@@ -6944,6 +10294,159 @@ fn composed_route_endpoint(
         submap: selected_submap,
     };
     Some(direction.offset_directional_point(endpoint))
+}
+
+fn build_exanimation_record(
+    kind_text: &str,
+    trigger_text: &str,
+    dest_text: &str,
+    dest_flag: bool,
+    frames_text: &str,
+) -> Result<lm_graphics::ExAnimationRecord, String> {
+    let kind = level_editor_forms::parse_hex_u8(kind_text.trim(), "ExAnimation type")?;
+    let trigger = level_editor_forms::parse_hex_u8(trigger_text.trim(), "ExAnimation trigger")?;
+    let dest = level_editor_forms::parse_hex_u16(dest_text.trim(), "ExAnimation destination")?;
+    let mut frame_bytes = Vec::new();
+    for token in frames_text.split_whitespace() {
+        frame_bytes.push(level_editor_forms::parse_hex_u8(
+            token,
+            "ExAnimation frame byte",
+        )?);
+    }
+    let modes = lifecycle::smw_exanimation_double_size_modes();
+    let double = modes[usize::from(trigger)];
+    let mut raw = [0u8; lm_graphics::ExAnimationRecord::ENCODED_LEN];
+    raw[0] = kind;
+    raw[2] = trigger;
+    let dest_word = (dest & 0x7fff).to_le_bytes();
+    raw[4] = dest_word[0];
+    raw[5] = dest_word[1];
+    raw[6] = u8::from(dest_flag);
+    if kind == 0 {
+        return lm_graphics::ExAnimationRecord::decode(&raw).map_err(|e| e.to_string());
+    }
+    let bytes_per_frame = if double { 4 } else { 2 };
+    if frame_bytes.is_empty() || frame_bytes.len() % bytes_per_frame != 0 {
+        return Err(format!(
+            "frame payload must be a non-empty multiple of {bytes_per_frame} hex bytes"
+        ));
+    }
+    let frame_count = frame_bytes.len() / bytes_per_frame;
+    if frame_count > 256 || frame_bytes.len() > lm_graphics::ExAnimationRecord::ENCODED_LEN - 8 {
+        return Err("ExAnimation frame payload exceeds maximum record size".into());
+    }
+    raw[1] = u8::try_from(frame_count - 1).map_err(|_| "frame count overflow")?;
+    raw[8..8 + frame_bytes.len()].copy_from_slice(&frame_bytes);
+    lm_graphics::ExAnimationRecord::decode(&raw).map_err(|e| e.to_string())
+}
+
+fn layer1_cell_index(x: usize, y: usize) -> Option<usize> {
+    if x >= 64 || y >= 32 {
+        return None;
+    }
+    let plane = x / 32;
+    let lx = x % 32;
+    let screen = (y / 16) * 2 + (lx / 16);
+    let within = (y % 16) * 16 + (lx % 16);
+    Some(plane * 0x400 + screen * 0x100 + within)
+}
+
+fn decode_smw_message_text(bytes: &[u8; lm_overworld::OverworldMessage::ENCODED_LEN]) -> String {
+    let mut lines = Vec::with_capacity(lm_overworld::OverworldMessage::ROWS);
+    for row in 0..lm_overworld::OverworldMessage::ROWS {
+        let start = row * lm_overworld::OverworldMessage::COLUMNS;
+        let slice = &bytes[start..start + lm_overworld::OverworldMessage::COLUMNS];
+        let mut line = String::with_capacity(lm_overworld::OverworldMessage::COLUMNS);
+        for &byte in slice {
+            let ch = match byte {
+                0x00..=0x19 => char::from(b'A' + byte),
+                0x1a => '!',
+                0x1b => '.',
+                0x1c => '-',
+                0x1d => ',',
+                0x1e => '?',
+                0x1f => ' ',
+                0x22..=0x2b => char::from(b'0' + (byte - 0x22)),
+                0x42 => '\'',
+                _ => ' ',
+            };
+            line.push(ch);
+        }
+        lines.push(line.trim_end().to_owned());
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
+fn encode_smw_message_text(text: &str) -> [u8; lm_overworld::OverworldMessage::ENCODED_LEN] {
+    let mut out = [0x1f; lm_overworld::OverworldMessage::ENCODED_LEN];
+    for (row, line) in text
+        .lines()
+        .take(lm_overworld::OverworldMessage::ROWS)
+        .enumerate()
+    {
+        let base = row * lm_overworld::OverworldMessage::COLUMNS;
+        for (col, ch) in line
+            .chars()
+            .take(lm_overworld::OverworldMessage::COLUMNS)
+            .enumerate()
+        {
+            let upper = ch.to_ascii_uppercase();
+            out[base + col] = match upper {
+                'A'..='Z' => (upper as u8) - b'A',
+                '0'..='9' => 0x22 + ((upper as u8) - b'0'),
+                '!' => 0x1a,
+                '.' => 0x1b,
+                '-' => 0x1c,
+                ',' => 0x1d,
+                '?' => 0x1e,
+                '\'' => 0x42,
+                _ => 0x1f,
+            };
+        }
+    }
+    out
+}
+
+fn decode_smw_level_name(tiles: &[u8; lm_overworld::OverworldLevelName::TILE_COUNT]) -> String {
+    let mut out = String::with_capacity(tiles.len());
+    for &byte in tiles {
+        let ch = match byte {
+            0x00..=0x19 => char::from(b'A' + byte),
+            0x1a => '!',
+            0x1b => '.',
+            0x1c => '-',
+            0x1d => ',',
+            0x1e => '?',
+            0x1f => ' ',
+            0x22..=0x2b => char::from(b'0' + (byte - 0x22)),
+            0x42 => '\'',
+            _ => ' ',
+        };
+        out.push(ch);
+    }
+    out.trim_end().to_owned()
+}
+
+fn encode_smw_level_name(text: &str) -> [u8; lm_overworld::OverworldLevelName::TILE_COUNT] {
+    let mut tiles = [0x1f; lm_overworld::OverworldLevelName::TILE_COUNT];
+    for (slot, ch) in text.chars().take(tiles.len()).enumerate() {
+        let upper = ch.to_ascii_uppercase();
+        tiles[slot] = match upper {
+            'A'..='Z' => (upper as u8) - b'A',
+            '0'..='9' => 0x22 + ((upper as u8) - b'0'),
+            '!' => 0x1a,
+            '.' => 0x1b,
+            '-' => 0x1c,
+            ',' => 0x1d,
+            '?' => 0x1e,
+            '\'' => 0x42,
+            _ => 0x1f,
+        };
+    }
+    tiles
 }
 
 fn vanilla_overworld_level_for_tile(tile: u16) -> Option<u16> {
@@ -7876,5 +11379,60 @@ mod canvas_tests {
             horizontal_tile: 7 << 4,
         };
         assert_eq!(decode_warp_dest_pixel(dst), Some((2, 120, 72)));
+
+        // Exact Lunar Magic 3.63 retained transition.tsv bit encodings:
+        // record_00: src(0, 7, 0x11) -> (0x0011, 0x0007), dst(2, 0x14, 0x0a) -> (0x04a8, 0x0148)
+        let enc_src = super::encode_warp_source_endpoint(0, 7, 0x11).unwrap();
+        assert_eq!(enc_src.packed_vertical, 0x0011);
+        assert_eq!(enc_src.horizontal_tile, 0x0007);
+        assert_eq!(
+            decode_warp_source_pixel(enc_src),
+            Some((0, 7 * 16 + 8, 0x11 * 16 + 8))
+        );
+
+        let enc_dst = super::encode_warp_dest_endpoint(2, 0x14, 0x0a).unwrap();
+        assert_eq!(enc_dst.packed_vertical, 0x04a8);
+        assert_eq!(enc_dst.horizontal_tile, 0x0148);
+        assert_eq!(
+            decode_warp_dest_pixel(enc_dst),
+            Some((2, 0x14 * 16 + 8, 0x0a * 16 + 8))
+        );
+
+        let enc_dst_sub6 = super::encode_warp_dest_endpoint(6, 0x1d, 0x12).unwrap();
+        assert_eq!(enc_dst_sub6.packed_vertical, 0x0d28);
+        assert_eq!(enc_dst_sub6.horizontal_tile, 0x01d8);
+        assert_eq!(super::encode_warp_source_endpoint(7, 0, 0), None);
+        assert_eq!(super::encode_warp_dest_endpoint(0, 32, 0), None);
+    }
+
+    #[test]
+    fn smw_level_name_ascii_codec_round_trips_and_pads_with_blank_glyph() {
+        let encoded = super::encode_smw_level_name("Yoshi's Island 1!");
+        assert_eq!(encoded.len(), lm_overworld::OverworldLevelName::TILE_COUNT);
+        assert_eq!(encoded[0], 24); // 'Y'
+        assert_eq!(encoded[5], 0x42); // '\''
+        assert_eq!(encoded[15], 0x23); // '1'
+        assert_eq!(encoded[16], 0x1a); // '!'
+        assert_eq!(encoded[17], 0x1f); // space padding
+        assert_eq!(encoded[18], 0x1f);
+        assert_eq!(super::decode_smw_level_name(&encoded), "YOSHI'S ISLAND 1!");
+    }
+
+    #[test]
+    fn layer1_cell_index_and_smw_message_codec_round_trip_cleanly() {
+        assert_eq!(super::layer1_cell_index(0, 0), Some(0));
+        assert_eq!(super::layer1_cell_index(16, 0), Some(0x100));
+        assert_eq!(super::layer1_cell_index(0, 16), Some(0x200));
+        assert_eq!(super::layer1_cell_index(32, 0), Some(0x400));
+        assert_eq!(super::layer1_cell_index(63, 31), Some(0x7ff));
+        assert_eq!(super::layer1_cell_index(64, 0), None);
+        assert_eq!(super::layer1_cell_index(0, 32), None);
+
+        let encoded = super::encode_smw_message_text("WELCOME TO\nYOSHI'S ISLAND 1!");
+        assert!(!encoded.contains(&0xfe));
+        assert_eq!(
+            super::decode_smw_message_text(&encoded),
+            "WELCOME TO\nYOSHI'S ISLAND 1!"
+        );
     }
 }

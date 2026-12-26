@@ -128,6 +128,24 @@ impl NativeCustomOverworldSpriteController {
         &self.table
     }
 
+    #[must_use]
+    pub const fn record_sizes(&self) -> &[u8; CUSTOM_OVERWORLD_SPRITE_ID_COUNT] {
+        &self.record_sizes
+    }
+
+    /// Replaces the staged table canonically while preserving the commit baseline.
+    pub fn replace_table(
+        &mut self,
+        table: NativeCustomOverworldSpriteTable,
+    ) -> Result<(), NativeCustomOverworldSpriteControllerError> {
+        let encoded = table
+            .encode(&self.record_sizes)
+            .map_err(NativeCustomOverworldSpriteControllerError::Codec)?;
+        self.table = NativeCustomOverworldSpriteTable::decode(&encoded, &self.record_sizes)
+            .map_err(NativeCustomOverworldSpriteControllerError::Codec)?;
+        Ok(())
+    }
+
     /// Returns the extension-byte width selected by the authenticated record-size table.
     #[must_use]
     pub fn required_extra_len(&self, id: u8) -> Option<usize> {

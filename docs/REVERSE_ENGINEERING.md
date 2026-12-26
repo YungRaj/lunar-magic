@@ -5228,3 +5228,78 @@ addresses select that high physical body. Consequently a direct post-conversion 
 must relocate fixed writes and RATS search windows together, accept zero/`$FF` free space, preserve
 the recovered low-bank payload fixups, and must not relocate the checksum field. Rust now models
 that boundary explicitly rather than admitting ExLoROM to the ordinary LoROM plan.
+
+## Overworld submap music and gameplay options
+
+Instruction-level Ghidra recovery of `LoadOverworldRuntimeFeatureOptions` (`$004BA8D0`),
+`CommitOverworldRuntimeFeatureOptions` (`$004BB2C0`), `OverworldOptionsDialogProc` (`$0041D260`),
+`InitializeOverworldOptionsDialogTooltips` (`$0041D030`), and `LookupOverworldSongLabel`
+(`$00415E50`) against the SMW US revision-0 descriptor table (`$005E9DE8`) establishes the exact
+headerless logical PC offsets (shifted by `+$400000` on ExLoROM):
+
+- **Normal submap music (`+0x3F4`)**: logical PC `$020D8A` (7 bytes, one song ID `$00..$FE` per submap).
+- **Special World passed submap music (`+0x3F8`)**: logical PC `$025BC8` (7 bytes). Built-in song labels `$00..$09` are recovered verbatim from `LookupOverworldSongLabel`.
+- **Start+Select exit from passed levels (`+0x490`)**: logical PC `$002267` (`$10` enabled, `$80` disabled).
+- **L+R re-entering destroyed levels (`+0x494`)**: logical PC `$02114E` (`F0 4F` enabled, `EA EA` disabled).
+- **Life exchange (`+0x8FC`)**: logical PC `$02028D` (`$F0` enabled, `$80` disabled; write guarded on `$F0`/`$80`).
+- **L/R life exchange (`+0x900`)**: logical PC `$02036E` (`$F0` enabled, `$80` disabled; write guarded on `$F0`/`$80`).
+- **5 hardcoded default Layer 1 paths (`+0xB8C`)**: logical PC `$021307` (`A6 08` enabled, `80 71` disabled; write guarded on `$A6`/`$80`).
+- **Level 24 coin/time pipe/door adjustment (`+0x664`)**: logical PC `$02DAE6` (`$D0` enabled, `$80` disabled; write guarded on `$D0`/`$80`).
+- **Auto Save Prompt (`+0x4C8 + $16` & `+0x838 + $08`)**: logical PC `$01BA26` (`$01`/`$00`) and `$026622` (`$D0`/`$80`, guarded).
+- **Main map Start-button scrolling (`+0x594`)**: logical PC `$020380` (`$10` enabled, `$00` disabled).
+- **Sprite palette C–F translucency (`+0xBA4`)**: logical PC `$0020EB` bit 4 (write guarded on `$0020EA == $A9`).
+- **Save Luigi's overworld position separately (`+0xBAC`)**: logical PC `$020F9F` (`80 3B` enabled, `C2 30` disabled; guarded transition).
+- **Forest of Illusion ghost event gate (`+0x960`, `+0x964`)**: logical PC `$027D86` (aligned 8-event group byte `(group_base / 8).wrapping_sub($5E)`), `$027D89` (MSB-first 8-bit event mask; writes guarded on `$027D85 == $AD` and `$027D88 == $29`), and `$027D8A` (`$D0` enabled, `$80` disabled; guarded).
+- **Disable Layer 2 event path fade effect & reveal speed (`+0x7E8..+0x804`, `$004B9510` / `$004B9660`)**: detection byte at logical PC `$02675E` (`$9C` disabled / `$20` enabled). Disabling writes low16 of `$026496` at `$0266FA`, `$FF` at `$02673E`, `9C 94 14` (SA-1 IRAM `$7494`) at `$02675E`, `AD 95 14 18 69 <speed> 8D 95 14 60` (SA-1 IRAM `$7495`, valid speeds `[1,2,3,4,5,6,7,8,10,11,13,16,32,64,255]`, default `6`) at `$026ACC`, and `80 04` at `$026AAE`. Re-enabling restores low16 of `$026A62` at `$0266FA`, `$EF` at `$02673E`, `20 <low16 $026496>` at `$02675E`, `C2 30 A0 8C 00 A2 06 00 AD 84 1B` (SA-1 IRAM `$7B84`) at `$026ACC`, and `20 <low16 $026E30>` at `$026AAE`.
+- **Lightning reads colors from shared ROM palette (`+0x918`, `$004B97B0` / `$004B9890`)**: logical PC `$027767` (`$22` JSL to `$20`-byte RATS runtime from template `$005C3A88`, relocating 24-bit source pointer at `+$06` to descriptor `+0xA4 + 0x486` = logical PC `$003526` and IRAM word `$0684` at `+$0A` for SA-1; uninstalling reclaims the `$20`-byte RATS block and restores `8A 18 69 04`).
+
+## Custom overworld palettes and Special World passed palette
+
+Instruction-level Ghidra recovery of `InitializeDefaultOverworldPalette` (`$004C0540`),
+`RefreshOverworldPaletteState` (`$004C05E0`), `LoadOverworldEventTilemapExpansionState`
+(`$004BF180`), `CommitOverworldEventTilemapExpansionState` (`$004BF210`),
+`InstallOverworldEventTilemapPointerPatch` (`$004B9460`), and `ReplaceOverworldEventMappingHook`
+(`$004B93C0`) recovers both vanilla Special World and custom per-submap palettes:
+
+- **Vanilla Special World passed ground palettes**: exact `+0x35A` byte shift from normal ground rows (logical PC `$0033D8` -> `$003732`, same 7-submap `AREA_SELECT` table).
+- **Custom Overworld Palettes (`+0x7BC`)**: hook at logical PC `$002D32`. Original 5 bytes are `84 00 AD 31 19` (`$1931` SA-1 IRAM-remapped at `+$03`). Installed hook is `22 <SNES24 helper> 60`, pointing to a `$30`-byte RATS helper (template `$005C3A30`, IRAM `$1931` at `+$02`, IRAM `$0703` at `+$16`, payload low16 at `+$12`, payload bank at `+$1E`) that copies one of 14 full 256-color palettes (7 Normal + 7 Special World Passed = `$1C00` bytes) from a RATS-allocated payload. Modeled in `lm-profile::overworld_custom_palette`.
+
+## Overworld silent events
+
+Ghidra recovery of `DispatchLoadMap16RemapFormat` (`$004B7C20`), `LoadLegacyMap16RemapRecords`
+(`$004B6E90`), `CommitLegacyMap16RemapRecords` (`$004B7080`), `LoadGroupedMap16RemapRecords`
+(`$004B74E0`), `CommitGroupedMap16RemapRecords` (`$004B7770`), and
+`InstallPerLevelLinkedRecordRomPatch` (`$004B4380`, `$A0`-byte template `$005C35A8`) recovers both
+Legacy and Grouped Overworld Silent Event formats:
+
+- **Detection (`+0x5D4`)**: logical PC `$0269F7 == $22` selects Grouped format; otherwise Legacy.
+- **Legacy format (`+0x214..+0x224`)**: count-minus-1 at `$0269F2` and four 24-bit pointers at `$0269F4` (event index, `$FF` sentinel), `$026A27` (flags: bit 0 = 0 Layer 1 / 1 Layer 2), `$026A32` (16-bit source tile), and `$026A38` (16-bit destination cell `< $0800` for Layer 1 or `< $4000` for Layer 2), stored in reverse index order.
+- **Grouped format (`+0x5D4`, `+0x8A0`)**: `$A0`-byte RATS helper hooked at `$0269F7` (`22 <helper> EA`) and `$025CA5` (`22 <helper+$70>`), with 24-bit pointers inside the helper at `+$0D` (group offset words), `+$34` (flags), `+$22` (sources), and `+$28` (destinations), supporting up to `$4000` records across 255 event groups. Modeled in `lm-profile::overworld_silent_event`.
+
+## Layer 2 overworld event tiles, range groups, and Layer 1 reveal rules
+
+Instruction-level Ghidra recovery of `LoadExpandedMap16ActsLikeTable` (`$004B6220`),
+`CommitExpandedMap16ActsLikeTable` (`$004B63C0`), `LoadMap16RemapRangeGroups` (`$004B6750`),
+`CommitMap16RemapRangeGroups` (`$004B6980`), `ReleaseMap16RemapRangeAllocations` (`$004B6C50`),
+`ApplyMultiCellOverworldEventTile` (`$00559A50`), `LoadOverworldEventRevealTables` (`$004B83B0`),
+and `BuildOverworldEventTileRenderState` (`$00559C00`) recovers the complete Layer 2 event-tile
+buffer, per-event placement groups, and Layer 1 reveal substitution tables:
+
+- **Layer 2 Event Tile Buffer (`$4000` 16-bit SNES words, blank sentinel `$FC7A`)**:
+  - High bytes (LZ2/LZ3 compressed): packed pointer at `+0x1DC` (low16 PC `$025D45`) and `+0x1E0` (bank PC `$025D4A`).
+  - Low bytes (uncompressed): packed pointer at `+0x1E4` (low16 PC `$0264BB`), `+0x1E8` (bank PC `$0264B0`), and 24-bit mirror `+0x238` (PC `$026CF5`).
+  - 6×6 vs 2×2 split threshold (aligned to `$0120` = 8 × 36 tiles): four 16-bit LE sites at `+0x228/+0x22C/+0x230/+0x234` (PC `$0264C0`, `$026745`, `$026AD8`, `$026E5E`). Sources `< threshold` apply a 6×6 block; sources `>= threshold` apply a 2×2 block using exact seam-aware horizontal/vertical wrapping (`u + 2` wrapping to `((u + 1) & $FFC0) + $800`, `row + $40` wrapping to `(row & $F83F) + $1000`).
+- **Layer 2 Event Range Groups (`0..=120` vanilla, up to `255` expanded, max `$2000` placements)**:
+  - Group offset table pointers at `+0x1EC` (PC `$026471`, `+$07` = table+2) and `+0x1F0` (PC `$0266DE`, `+$07` = table+2); fixed vanilla table at `+0x23C` (PC `$026359`) when `<= 120` groups, RATS-allocated when `> 120`.
+  - Flattened 4-byte `(source_offset: u16, dest_offset: u16)` record array pointers at `+0x1F4/+0x1F8` (PC `$02649F`/`$0264A4`), `+0x1FC/+0x200` (PC `$026709`/`$026710`), and `+0x204/+0x208` (PC `$026E5A`/`$026E3F`).
+  - Group count bytes at `+0x20C` (PC `$025CAA`) and `+0x210` (PC `$025859`).
+- **Layer 1 Event Reveal & Special Event Substitution Tables**:
+  - 22-entry main reveal source/dest tiles via 24-bit pointers at `+0x428` (PC `$025A84`) and `+0x42C` (PC `$025A90`).
+  - 24-entry special event triggers via `+0x438` (PC `$02667C`) and 5-entry source/bottom/top tile tables via `+0x43C` (PC `$0266A8`), `+0x440` (PC `$0266CD`), and `+0x444` (PC `$0266BD`).
+
+Rust models these cleanly in `lm-profile` (`overworld_runtime_options`, `overworld_custom_palette`,
+`overworld_silent_event`, `overworld_layer2_events`) and exposes them inside the built-in playable
+Overworld Editor (`MainLayer2Workspace`) with live Special World palette switching, interactive
+Layer 2 6×6/2×2 event-tile editing & canvas placement, full live Layer 1 + Layer 2 event preview
+simulation, full Undo/Redo, crash-recovery generation tracking, and single-transaction atomic
+commit.

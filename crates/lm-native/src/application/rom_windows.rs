@@ -517,6 +517,7 @@ impl NativeApplication {
                 OverworldSubeditor::PlayerStarts => {
                     self.rom_overworld_player_start_editor.open(&self.app)
                 }
+                OverworldSubeditor::BossSequences => self.rom_boss_sequence_editor.open(&self.app),
             }
         }
         if let Some(subeditor) = self.rom_overworld_editor.take_subeditor_request() {
@@ -546,6 +547,7 @@ impl NativeApplication {
                 OverworldSubeditor::PlayerStarts => {
                     self.rom_overworld_player_start_editor.open(&self.app)
                 }
+                OverworldSubeditor::BossSequences => self.rom_boss_sequence_editor.open(&self.app),
             }
         }
     }

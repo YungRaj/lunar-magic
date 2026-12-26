@@ -580,6 +580,14 @@ pub(crate) fn choose_mwl_batch_template() -> Option<PathBuf> {
         .save_file()
 }
 
+pub(crate) fn choose_overworld_image_save_path(submap: usize) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Export Overworld Map PNG")
+        .add_filter("PNG image", &["png"])
+        .set_file_name(format!("Overworld Submap {submap:02X}.png"))
+        .save_file()
+}
+
 pub(crate) fn choose_level_image_save_path(level: u16) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter("Level image", &["png", "bmp"])

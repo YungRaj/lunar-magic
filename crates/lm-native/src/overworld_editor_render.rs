@@ -26,6 +26,8 @@ pub(crate) struct OverworldAssets {
     pub(crate) animation_lightning_unused_low_bit: bool,
     /// Lunar Magic's ROM-global ExAnimation set, resolved through the installed runtime.
     pub(crate) global_animation: Option<lm_graphics::CompactExAnimation>,
+    /// Per-submap local ExAnimation sets loaded from the installed overworld animation runtime.
+    pub(crate) submap_exanimations: [Option<lm_graphics::CompactExAnimation>; 7],
     /// Optional Layer 3 border/HUD 32x32 tilemap and 2bpp 8x8 tile sheet for the 256x224 viewport.
     pub(crate) layer3_border: Option<OverworldLayer3Border>,
 }
@@ -300,8 +302,7 @@ impl ComposedOverworldRenderOptions {
     }
 }
 
-pub(crate) fn render_layer_texture(
-    context: &egui::Context,
+pub(crate) fn render_composed_overworld_viewport_canvas(
     layer: &lm_overworld::OverworldLayer,
     layer1: &lm_overworld::OverworldLayer,
     layer1_map16: &lm_level::Map16SetFile,
@@ -309,7 +310,7 @@ pub(crate) fn render_layer_texture(
     assets: &OverworldAssets,
     state: lm_app::EmulatorRuntimeState,
     options: ComposedOverworldRenderOptions,
-) -> Result<egui::TextureHandle, String> {
+) -> Result<lm_render::Canvas, String> {
     let composed =
         render_composed_layer_canvas(layer, layer1, layer1_map16, palette, assets, options)?;
     // SMW displays maps in a 224x160 playfield at (16, 40), surrounded by Layer 3/HUD.
@@ -340,8 +341,28 @@ pub(crate) fn render_layer_texture(
     {
         composite_layer3_border_onto_viewport(&mut frame_pixels, layer3, palette);
     }
-    let frame = lm_render::Canvas::from_pixels(256, 224, frame_pixels)
-        .map_err(|error| error.to_string())?;
+    lm_render::Canvas::from_pixels(256, 224, frame_pixels).map_err(|error| error.to_string())
+}
+
+pub(crate) fn render_layer_texture(
+    context: &egui::Context,
+    layer: &lm_overworld::OverworldLayer,
+    layer1: &lm_overworld::OverworldLayer,
+    layer1_map16: &lm_level::Map16SetFile,
+    palette: &lm_graphics::Palette,
+    assets: &OverworldAssets,
+    state: lm_app::EmulatorRuntimeState,
+    options: ComposedOverworldRenderOptions,
+) -> Result<egui::TextureHandle, String> {
+    let frame = render_composed_overworld_viewport_canvas(
+        layer,
+        layer1,
+        layer1_map16,
+        palette,
+        assets,
+        state,
+        options,
+    )?;
     texture_from_canvas(context, "native-main-overworld-composed", &frame)
 }
 
@@ -394,8 +415,7 @@ pub(crate) fn composite_layer3_border_onto_viewport(
     }
 }
 
-pub(crate) fn render_full_plane_overworld_texture(
-    context: &egui::Context,
+pub(crate) fn render_full_plane_overworld_canvas(
     layer: &lm_overworld::OverworldLayer,
     layer1: &lm_overworld::OverworldLayer,
     layer1_map16: &lm_level::Map16SetFile,
@@ -403,7 +423,7 @@ pub(crate) fn render_full_plane_overworld_texture(
     assets: &OverworldAssets,
     plane_x: usize,
     options: ComposedOverworldRenderOptions,
-) -> Result<egui::TextureHandle, String> {
+) -> Result<lm_render::Canvas, String> {
     let composed =
         render_composed_layer_canvas(layer, layer1, layer1_map16, palette, assets, options)?;
     let mut pixels = Vec::with_capacity(512 * 512);
@@ -416,8 +436,28 @@ pub(crate) fn render_full_plane_overworld_texture(
             );
         }
     }
-    let plane =
-        lm_render::Canvas::from_pixels(512, 512, pixels).map_err(|error| error.to_string())?;
+    lm_render::Canvas::from_pixels(512, 512, pixels).map_err(|error| error.to_string())
+}
+
+pub(crate) fn render_full_plane_overworld_texture(
+    context: &egui::Context,
+    layer: &lm_overworld::OverworldLayer,
+    layer1: &lm_overworld::OverworldLayer,
+    layer1_map16: &lm_level::Map16SetFile,
+    palette: &lm_graphics::Palette,
+    assets: &OverworldAssets,
+    plane_x: usize,
+    options: ComposedOverworldRenderOptions,
+) -> Result<egui::TextureHandle, String> {
+    let plane = render_full_plane_overworld_canvas(
+        layer,
+        layer1,
+        layer1_map16,
+        palette,
+        assets,
+        plane_x,
+        options,
+    )?;
     texture_from_canvas(context, "native-main-overworld-full", &plane)
 }
 
@@ -477,21 +517,49 @@ fn render_composed_layer_canvas(
     let mut animated_graphics;
     let mut animated_palette;
     let (graphics_ref, palette_ref) = if let Some(substeps) = options.animation_substeps {
-        animated_graphics = assets.graphics.clone();
-        animated_palette = palette.clone();
-        let _ = apply_builtin_overworld_animation(
-            &mut animated_graphics.graphics.tiles,
-            &assets.built_in_animation_addresses,
-            substeps,
-        );
-        let map_options = assets.animation_options[options.submap.min(6)];
-        let _ = apply_builtin_overworld_palette_animation(
-            &mut animated_palette,
-            assets.built_in_level_dot_palette.as_ref(),
-            assets.built_in_lightning.as_ref(),
-            map_options,
-            substeps,
-        );
+        let submap = options.submap.min(6);
+        let map_options = assets.animation_options[submap];
+        let local_anim = assets.submap_exanimations[submap].as_ref();
+        if local_anim.is_some() || assets.global_animation.is_some() {
+            let empty = lm_graphics::CompactExAnimation {
+                header_value: 0,
+                setting: 0,
+                trigger_mask: 0,
+                trigger_values: [0; 16],
+                records: Vec::new(),
+            };
+            let local = local_anim.unwrap_or(&empty);
+            let preview = OverworldExAnimationPreview {
+                tick: substeps,
+                substeps_per_tick: 1,
+                triggers: exanimation_trigger_preview_state(local),
+                events_passed: Vec::new(),
+            };
+            let (gfx, pal) =
+                materialize_overworld_exanimation_parts(submap, local, palette, assets, &preview)?;
+            animated_graphics = gfx;
+            animated_palette = pal;
+        } else {
+            animated_graphics = assets.graphics.clone();
+            animated_palette = palette.clone();
+            if map_options
+                .features
+                .enabled(lm_graphics::ExAnimationFeature::VanillaAnimation)
+            {
+                let _ = apply_builtin_overworld_animation(
+                    &mut animated_graphics.graphics.tiles,
+                    &assets.built_in_animation_addresses,
+                    substeps,
+                );
+            }
+            let _ = apply_builtin_overworld_palette_animation(
+                &mut animated_palette,
+                assets.built_in_level_dot_palette.as_ref(),
+                assets.built_in_lightning.as_ref(),
+                map_options,
+                substeps,
+            );
+        }
         (&animated_graphics, &animated_palette)
     } else {
         (&assets.graphics, palette)
@@ -558,6 +626,70 @@ pub(crate) fn render_layer2_graphics_texture(
     )
     .map_err(|error| error.to_string())?;
     texture_from_canvas(context, "native-overworld-layer2-8x8", &canvas)
+}
+
+/// Renders one 6×6 (48×48px) or 2×2 (16×16px) Layer 2 Overworld Event Tile block using the
+/// active submap 4bpp graphics and palette. Blank `$FC7A` cells draw a subtle checkerboard.
+pub(crate) fn render_layer2_event_tile_block_texture(
+    context: &egui::Context,
+    buffer: &lm_profile::OverworldLayer2EventTileBuffer,
+    source_offset: u16,
+    palette: &lm_graphics::Palette,
+    assets: &OverworldAssets,
+) -> egui::TextureHandle {
+    let dim = buffer.block_dimension(source_offset);
+    let width = dim * 8;
+    let height = dim * 8;
+    let mut rgba = vec![0u8; width * height * 4];
+    let tiles = &assets.graphics.graphics.tiles;
+    let base = usize::from(source_offset);
+    for cell_y in 0..dim {
+        for cell_x in 0..dim {
+            let word = buffer
+                .tiles
+                .get(base + cell_y * dim + cell_x)
+                .copied()
+                .unwrap_or(lm_profile::OVERWORLD_L2_EVENT_TILE_BLANK);
+            let blank = word == lm_profile::OVERWORLD_L2_EVENT_TILE_BLANK;
+            let tile_idx = usize::from(word & 0x03ff);
+            let pal_row = usize::from((word >> 10) & 7);
+            let x_flip = (word & 0x4000) != 0;
+            let y_flip = (word & 0x8000) != 0;
+            let tile = tiles.get(tile_idx);
+            for py in 0..8 {
+                let sy = if y_flip { 7 - py } else { py };
+                for px in 0..8 {
+                    let sx = if x_flip { 7 - px } else { px };
+                    let dst = ((cell_y * 8 + py) * width + (cell_x * 8 + px)) * 4;
+                    if blank {
+                        let checker = ((px / 4) ^ (py / 4)) & 1 == 0;
+                        let v = if checker { 42 } else { 64 };
+                        rgba[dst..dst + 4].copy_from_slice(&[v, v, v, 255]);
+                        continue;
+                    }
+                    let color_idx = tile.map_or(0, |t| t.pixels()[sy * 8 + sx] & 15);
+                    let cgram = if color_idx == 0 {
+                        0
+                    } else {
+                        pal_row * 16 + usize::from(color_idx)
+                    };
+                    let rgb = palette
+                        .colors
+                        .get(cgram)
+                        .copied()
+                        .unwrap_or(lm_graphics::Bgr555(0))
+                        .to_rgb8();
+                    rgba[dst..dst + 4].copy_from_slice(&[rgb.red, rgb.green, rgb.blue, 255]);
+                }
+            }
+        }
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
+    context.load_texture(
+        "native-overworld-l2-event-block",
+        image,
+        egui::TextureOptions::NEAREST,
+    )
 }
 
 pub(crate) fn render_exanimation_graphics_texture(
@@ -832,6 +964,22 @@ fn materialize_overworld_exanimation(
     assets: &OverworldAssets,
     preview: &OverworldExAnimationPreview,
 ) -> Result<(GraphicsInterchangeFile, lm_graphics::Palette), String> {
+    materialize_overworld_exanimation_parts(
+        usize::from(overworld.source_slot).min(6),
+        &overworld.data.animation,
+        &overworld.data.palette,
+        assets,
+        preview,
+    )
+}
+
+fn materialize_overworld_exanimation_parts(
+    submap: usize,
+    local_animation: &lm_graphics::CompactExAnimation,
+    base_palette: &lm_graphics::Palette,
+    assets: &OverworldAssets,
+    preview: &OverworldExAnimationPreview,
+) -> Result<(GraphicsInterchangeFile, lm_graphics::Palette), String> {
     const CACHE_TILES: usize = 0x1700;
     const GFX33_CACHE_BASE: usize = 0x600;
     const GFX33_DECODED_BIAS: usize = 0x18;
@@ -852,7 +1000,7 @@ fn materialize_overworld_exanimation(
         )?;
     }
     copy_preview_tiles(&mut cache, GFX32_CACHE_BASE, &assets.gfx32)?;
-    let submap = usize::from(overworld.source_slot).min(6);
+    let submap = submap.min(6);
     let an2_start = AN2_NATIVE_BASE + submap * AN2_NATIVE_STRIDE;
     if let Some(an2) = assets
         .native_sprite_graphics_cache
@@ -860,7 +1008,7 @@ fn materialize_overworld_exanimation(
     {
         copy_preview_tiles(&mut cache, AN2_CACHE_BASE, an2)?;
     }
-    let relative_base = RELATIVE_BASES[usize::from(overworld.data.animation.setting & 3)];
+    let relative_base = RELATIVE_BASES[usize::from(local_animation.setting & 3)];
     copy_preview_tiles(
         &mut cache,
         usize::try_from(relative_base).unwrap_or(0),
@@ -868,7 +1016,7 @@ fn materialize_overworld_exanimation(
     )?;
 
     let runtime_substeps = preview.tick.saturating_mul(preview.substeps_per_tick);
-    let mut palette = overworld.data.palette.clone();
+    let mut palette = base_palette.clone();
     let options = assets.animation_options[submap];
     if options
         .features
@@ -890,10 +1038,10 @@ fn materialize_overworld_exanimation(
     let mut triggers = preview.triggers.clone();
     triggers.overworld_event_manual = Some(std::array::from_fn(|index| {
         let manual = index + 8;
-        overworld.data.animation.trigger_mask & (1 << manual) != 0
+        local_animation.trigger_mask & (1 << manual) != 0
             && preview
                 .events_passed
-                .get(usize::from(overworld.data.animation.trigger_values[manual]))
+                .get(usize::from(local_animation.trigger_values[manual]))
                 .copied()
                 .unwrap_or(false)
     }));
@@ -902,7 +1050,7 @@ fn materialize_overworld_exanimation(
         .features
         .enabled(lm_graphics::ExAnimationFeature::LevelExAnimation)
     {
-        &overworld.data.animation.records[..overworld.data.animation.records.len().min(32)]
+        &local_animation.records[..local_animation.records.len().min(32)]
     } else {
         &[]
     };
@@ -1406,6 +1554,7 @@ mod tests {
             animation_options_layout_supported: false,
             animation_lightning_unused_low_bit: true,
             global_animation: None,
+            submap_exanimations: std::array::from_fn(|_| None),
             layer3_border: None,
         };
         (overworld, assets)
