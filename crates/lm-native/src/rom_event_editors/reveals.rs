@@ -24,6 +24,7 @@ pub(crate) struct RomOverworldEventRevealEditor {
     destination: String,
     count: String,
     loaded: Option<usize>,
+    browser: crate::overworld_subeditor_previews::EventRevealBrowserState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
 }
@@ -142,7 +143,8 @@ impl RomOverworldEventRevealEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, ExtendedUiTextKey::EventRevealEditorTitle))
-                .default_size([530.0, 330.0])
+                .default_size([530.0, 500.0])
+                .vscroll(true)
                 .show(context, |ui| command = self.contents(ui, revision, catalog));
         }
         let approved = self.close_confirmation(context, catalog);
@@ -243,6 +245,19 @@ impl RomOverworldEventRevealEditor {
                 },
             ));
         });
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_event_reveal_browser(
+                ui,
+                &workspace.current,
+                self.loaded,
+                &mut self.browser,
+            )
+        });
+        if let Some(idx) = picked {
+            self.index = format!("{idx:02X}");
+            self.loaded = None;
+            let _ = self.load_selected();
+        }
         command
     }
 

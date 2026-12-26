@@ -22,6 +22,7 @@ pub(crate) struct RomSecondaryExitEditor {
     index: String,
     loaded_index: Option<usize>,
     form: SecondaryExitForm,
+    browser: crate::overworld_subeditor_previews::SecondaryExitBrowserState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
     pending_clear_all: bool,
@@ -163,7 +164,8 @@ impl RomSecondaryExitEditor {
         if self.workspace.is_some() {
             self.load_selected();
             egui::Window::new(dialog_title(catalog))
-                .default_size([520.0, 570.0])
+                .default_size([520.0, 680.0])
+                .vscroll(true)
                 .show(context, |ui| {
                     command = self.contents(ui, project_revision, catalog);
                 });
@@ -256,6 +258,19 @@ impl RomSecondaryExitEditor {
                 },
             ));
         });
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_secondary_exit_browser(
+                ui,
+                &workspace.table,
+                self.loaded_index,
+                &mut self.browser,
+            )
+        });
+        if let Some(idx) = picked {
+            self.index = format!("{idx:04X}");
+            self.loaded_index = None;
+            self.load_selected();
+        }
         command
     }
 

@@ -160,7 +160,8 @@ impl RomOverworldPathLinkEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, Key::NavigationPathTitle))
-                .default_size([600.0, 470.0])
+                .default_size([600.0, 620.0])
+                .vscroll(true)
                 .show(context, |ui| command = self.contents(ui, revision, catalog));
         }
         let approved = self.close_confirmation(context, catalog);
@@ -241,6 +242,18 @@ impl RomOverworldPathLinkEditor {
                 },
             ));
         });
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_path_link_browser(
+                ui,
+                &workspace.current,
+                self.form.loaded,
+            )
+        });
+        if let Some(idx) = picked {
+            self.form.index = format!("{idx:02X}");
+            self.form.loaded = None;
+            let _ = self.load_selected();
+        }
         command
     }
 

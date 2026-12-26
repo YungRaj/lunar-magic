@@ -146,7 +146,8 @@ impl RomOverworldWarpLinkEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, Key::NavigationWarpTitle))
-                .default_size([560.0, 390.0])
+                .default_size([560.0, 540.0])
+                .vscroll(true)
                 .show(context, |ui| command = self.contents(ui, revision, catalog));
         }
         let approved = self.close_confirmation(context, catalog);
@@ -227,6 +228,18 @@ impl RomOverworldWarpLinkEditor {
                 },
             ));
         });
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_warp_link_browser(
+                ui,
+                &workspace.current,
+                self.form.loaded,
+            )
+        });
+        if let Some(idx) = picked {
+            self.form.index = format!("{idx:02X}");
+            self.form.loaded = None;
+            let _ = self.load_selected();
+        }
         command
     }
 

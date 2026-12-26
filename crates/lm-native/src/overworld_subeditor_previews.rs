@@ -1,7 +1,9 @@
 use eframe::egui;
+use lm_level::SecondaryExitTable;
 use lm_overworld::{
-    EventNumberMap, NativeOverworldLevelNameTable, NativeOverworldPlayerStarts, OverworldLevelName,
-    OverworldMessage,
+    EventNumberMap, EventRevealTable, EventTilemapBuffers, NativeOverworldLevelNameTable,
+    NativeOverworldPlayerStarts, OverworldLevelName, OverworldMessage, OverworldPathLinkTable,
+    OverworldWarpLinkTable, SpecialEventRevealTable,
 };
 
 /// Exact 71-entry single-byte display definition table shared by Lunar Magic's
@@ -671,9 +673,532 @@ pub(crate) fn show_event_number_browser(
     action
 }
 
+#[derive(Default)]
+pub(crate) struct SecondaryExitBrowserState {
+    only_configured: bool,
+    filter: String,
+}
+
+fn secondary_exit_is_blank(entry: &lm_level::SecondaryExit) -> bool {
+    entry.destination_level == 0
+        && entry.position_and_method == 0
+        && entry.screen == 0
+        && entry.x == 0
+        && entry.y == 0
+        && entry.destination_flags == 0
+        && entry.x_and_overworld_flags == 0
+        && entry.additional_flags == 0
+}
+
+pub(crate) fn show_secondary_exit_browser(
+    ui: &mut egui::Ui,
+    table: &SecondaryExitTable,
+    current: Option<usize>,
+    state: &mut SecondaryExitBrowserState,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.separator();
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut state.only_configured, "Non-empty only");
+        ui.add(
+            egui::TextEdit::singleline(&mut state.filter)
+                .desired_width(110.0)
+                .hint_text("exit or level hex…"),
+        );
+        let used = table
+            .entries
+            .iter()
+            .filter(|e| !secondary_exit_is_blank(e))
+            .count();
+        ui.small(format!("{used}/{} configured", table.entries.len()));
+    });
+    let filter_upper = state.filter.trim().to_ascii_uppercase();
+    egui::ScrollArea::vertical()
+        .id_salt("rom-secondary-exit-browser")
+        .max_height(150.0)
+        .show(ui, |ui| {
+            for (idx, entry) in table.entries.iter().enumerate() {
+                let blank = secondary_exit_is_blank(entry);
+                if state.only_configured && blank {
+                    continue;
+                }
+                let action = entry.destination_flags & 7;
+                let label = if blank {
+                    format!("#{idx:03X}  (empty)")
+                } else {
+                    format!(
+                        "#{idx:03X} → Lvl ${:03X} · Scr {:02X} ({:02X},{:02X}) · Act {action}",
+                        entry.destination_level, entry.screen, entry.x, entry.y
+                    )
+                };
+                if !filter_upper.is_empty() && !label.to_ascii_uppercase().contains(&filter_upper) {
+                    continue;
+                }
+                if ui.selectable_label(current == Some(idx), label).clicked() {
+                    picked = Some(idx);
+                }
+            }
+        });
+    picked
+}
+
+pub(crate) fn show_special_event_browser(
+    ui: &mut egui::Ui,
+    table: &SpecialEventRevealTable,
+    current: Option<usize>,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.separator();
+    ui.small("Special events (click to load):");
+    egui::ScrollArea::vertical()
+        .id_salt("rom-special-event-browser")
+        .max_height(140.0)
+        .show(ui, |ui| {
+            for idx in 0..table.reveals.len() {
+                let r = table.reveals[idx];
+                let d = table.directions[idx];
+                let label = format!(
+                    "#{idx:02X}  Src ${:04X} → Dst ${:04X} · Dir ${d:02X}",
+                    r.source_tile, r.destination_tile
+                );
+                if ui.selectable_label(current == Some(idx), label).clicked() {
+                    picked = Some(idx);
+                }
+            }
+        });
+    picked
+}
+
+#[derive(Default)]
+pub(crate) struct EventRevealBrowserState {
+    filter: String,
+}
+
+pub(crate) fn show_event_reveal_browser(
+    ui: &mut egui::Ui,
+    table: &EventRevealTable,
+    current: Option<usize>,
+    state: &mut EventRevealBrowserState,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.small("Filter reveals:");
+        ui.add(
+            egui::TextEdit::singleline(&mut state.filter)
+                .desired_width(110.0)
+                .hint_text("hex…"),
+        );
+    });
+    let filter_upper = state.filter.trim().to_ascii_uppercase();
+    egui::ScrollArea::vertical()
+        .id_salt("rom-event-reveal-browser")
+        .max_height(150.0)
+        .show(ui, |ui| {
+            for (idx, entry) in table.entries.iter().enumerate() {
+                let label = format!(
+                    "#{idx:02X}  Src ${:04X} → Dst ${:04X}",
+                    entry.source_tile, entry.destination_tile
+                );
+                if !filter_upper.is_empty() && !label.to_ascii_uppercase().contains(&filter_upper) {
+                    continue;
+                }
+                if ui.selectable_label(current == Some(idx), label).clicked() {
+                    picked = Some(idx);
+                }
+            }
+        });
+    picked
+}
+
+pub(crate) fn show_event_tilemap_summary_browser(
+    ui: &mut egui::Ui,
+    buffers: &EventTilemapBuffers,
+    current_tile: Option<usize>,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.separator();
+    if let Some(tile) = current_tile.filter(|&t| t < EventTilemapBuffers::WORD_COUNT) {
+        let low = buffers.primary_bytes()[tile];
+        let high = buffers.primary_bytes()[EventTilemapBuffers::WORD_COUNT + tile];
+        let sec = buffers.secondary_high_bytes()[tile];
+        let word = u16::from_le_bytes([low, high]);
+        let tile_id = word & 0x03ff;
+        let pal = (word >> 10) & 7;
+        let pri = if word & 0x2000 != 0 { "P" } else { "-" };
+        let fx = if word & 0x4000 != 0 { "X" } else { "-" };
+        let fy = if word & 0x8000 != 0 { "Y" } else { "-" };
+        ui.small(format!(
+            "Cell ${tile:03X}: word ${word:04X} (tile ${tile_id:03X} pal {pal} {pri}{fx}{fy}) · sec high ${sec:02X}"
+        ));
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("rom-event-tilemap-browser")
+        .max_height(120.0)
+        .show(ui, |ui| {
+            // Show non-zero cells (up to first 256) for quick navigation.
+            let mut shown = 0usize;
+            for tile in 0..EventTilemapBuffers::WORD_COUNT {
+                let low = buffers.primary_bytes()[tile];
+                let high = buffers.primary_bytes()[EventTilemapBuffers::WORD_COUNT + tile];
+                let sec = buffers.secondary_high_bytes()[tile];
+                if low == 0 && high == 0 && sec == 0 {
+                    continue;
+                }
+                let word = u16::from_le_bytes([low, high]);
+                let label = format!("${tile:03X}  word ${word:04X} · sec ${sec:02X}");
+                if ui
+                    .selectable_label(current_tile == Some(tile), label)
+                    .clicked()
+                {
+                    picked = Some(tile);
+                }
+                shown += 1;
+                if shown >= 256 {
+                    ui.small("(showing first 256 non-zero cells)");
+                    break;
+                }
+            }
+            if shown == 0 {
+                ui.small("(all cells are 00)");
+            }
+        });
+    picked
+}
+
+pub(crate) fn show_path_link_browser(
+    ui: &mut egui::Ui,
+    table: &OverworldPathLinkTable,
+    current: Option<usize>,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.separator();
+    ui.horizontal_top(|ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("rom-path-link-browser")
+            .max_height(140.0)
+            .max_width(360.0)
+            .show(ui, |ui| {
+                for (idx, link) in table.links.iter().enumerate() {
+                    let label = format!(
+                        "#{idx:02X}  S{} ({:03X},{:03X}) → S{} ({:03X},{:03X}) · Tgt ({:02X},{:02X})",
+                        link.source.submap,
+                        link.source.x,
+                        link.source.y,
+                        link.destination.submap,
+                        link.destination.x,
+                        link.destination.y,
+                        link.target.x_tile,
+                        link.target.y_tile,
+                    );
+                    if ui.selectable_label(current == Some(idx), label).clicked() {
+                        picked = Some(idx);
+                    }
+                }
+            });
+        // Compact minimap of selected link source (cyan) -> destination (orange)
+        let side = 120.0_f32;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 2.0, egui::Color32::from_rgb(20, 32, 48));
+        if let Some(link) = current.and_then(|i| table.links.get(i)) {
+            let map_pt = |x: u16, y: u16, submap: u8| {
+                let ext = if submap == 0 { 512.0 } else { 256.0 };
+                egui::pos2(
+                    rect.left() + (f32::from(x) / ext).clamp(0.0, 1.0) * side,
+                    rect.top() + (f32::from(y) / ext).clamp(0.0, 1.0) * side,
+                )
+            };
+            let src = map_pt(link.source.x, link.source.y, link.source.submap);
+            let dst = map_pt(
+                link.destination.x,
+                link.destination.y,
+                link.destination.submap,
+            );
+            painter.line_segment([src, dst], egui::Stroke::new(1.5, egui::Color32::YELLOW));
+            painter.circle_filled(src, 4.0, egui::Color32::from_rgb(80, 220, 255));
+            painter.circle_filled(dst, 4.0, egui::Color32::from_rgb(255, 165, 60));
+        }
+    });
+    picked
+}
+
+pub(crate) fn show_warp_link_browser(
+    ui: &mut egui::Ui,
+    table: &OverworldWarpLinkTable,
+    current: Option<usize>,
+) -> Option<usize> {
+    let mut picked = None;
+    ui.separator();
+    ui.small("Warp links (click to load):");
+    egui::ScrollArea::vertical()
+        .id_salt("rom-warp-link-browser")
+        .max_height(130.0)
+        .show(ui, |ui| {
+            for (idx, link) in table.links.iter().enumerate() {
+                let label = format!(
+                    "#{idx:02X}  Src ({:04X},{:04X}) → Dst ({:04X},{:04X})",
+                    link.source.packed_vertical,
+                    link.source.horizontal_tile,
+                    link.destination.packed_vertical,
+                    link.destination.horizontal_tile,
+                );
+                if ui.selectable_label(current == Some(idx), label).clicked() {
+                    picked = Some(idx);
+                }
+            }
+        });
+    picked
+}
+
+/// One 3-byte playback record decoded from Lunar Magic's title-screen movement runtime
+/// (`crates/lm-profile/src/title_recording.rs` `RUNTIME_TEMPLATE`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct TitleRecordingStep {
+    /// Frame hold count stored into `$1DF5` (`0` means 256 frames).
+    pub(crate) duration: u8,
+    /// Held controller byte stored into `$15` (`byetUDLR`).
+    pub(crate) buttons_15: u8,
+    /// Packed high/edge controller byte: bit 7=`A`, bit 5=`L`, bit 4=`R`, bit 6=`A-new`, bit 3=`B-new`, bit 2=`Y-new`.
+    pub(crate) buttons_17_packed: u8,
+}
+
+impl TitleRecordingStep {
+    pub(crate) const fn frame_count(self) -> usize {
+        if self.duration == 0 {
+            256
+        } else {
+            self.duration as usize
+        }
+    }
+}
+
+pub(crate) fn decode_title_recording_steps(bytes: &[u8]) -> Option<Vec<TitleRecordingStep>> {
+    if bytes.len() < 4 || *bytes.last()? != 0xff {
+        return None;
+    }
+    let body = &bytes[..bytes.len() - 1];
+    if !body.len().is_multiple_of(3) {
+        return None;
+    }
+    Some(
+        body.chunks_exact(3)
+            .map(|c| TitleRecordingStep {
+                duration: c[0],
+                buttons_15: c[1],
+                buttons_17_packed: c[2],
+            })
+            .collect(),
+    )
+}
+
+pub(crate) fn encode_title_recording_steps(steps: &[TitleRecordingStep]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(steps.len() * 3 + 1);
+    for step in steps {
+        out.push(step.duration);
+        out.push(if step.buttons_15 == 0xff {
+            0xfe
+        } else {
+            step.buttons_15
+        });
+        out.push(step.buttons_17_packed);
+    }
+    if out.is_empty() {
+        out.extend_from_slice(&[0, 0, 0]);
+    }
+    out.push(0xff);
+    out
+}
+
+fn format_step_buttons(step: TitleRecordingStep) -> String {
+    let mut labels = Vec::new();
+    for (mask, name) in [
+        (0x01, "R"),
+        (0x02, "L"),
+        (0x04, "D"),
+        (0x08, "U"),
+        (0x10, "St"),
+        (0x20, "Sl"),
+        (0x40, "Y"),
+        (0x80, "B"),
+    ] {
+        if step.buttons_15 & mask != 0 {
+            labels.push(name);
+        }
+    }
+    for (mask, name) in [(0x80, "A"), (0x20, "L1"), (0x10, "R1")] {
+        if step.buttons_17_packed & mask != 0 {
+            labels.push(name);
+        }
+    }
+    if labels.is_empty() {
+        "idle".into()
+    } else {
+        labels.join("+")
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct TitleRecordingTimelineState {
+    selected: usize,
+}
+
+/// Interactive timeline view for `RomTitleRecordingEditor`, synchronized with the raw hex bytes.
+/// Returns `Some(new_bytes)` whenever the user modifies steps in the timeline.
+pub(crate) fn show_title_recording_timeline(
+    ui: &mut egui::Ui,
+    bytes: &[u8],
+    state: &mut TitleRecordingTimelineState,
+    stale: bool,
+) -> Option<Vec<u8>> {
+    let Some(mut steps) = decode_title_recording_steps(bytes) else {
+        ui.small("Timeline view requires 3-byte step records ending in $FF.");
+        return None;
+    };
+    if steps.is_empty() {
+        return None;
+    }
+    state.selected = state.selected.min(steps.len() - 1);
+    let total_frames: usize = steps.iter().map(|s| s.frame_count()).sum();
+    let total_secs = total_frames as f64 / 60.0;
+    let mut changed = false;
+
+    egui::CollapsingHeader::new(format!(
+        "Input timeline ({} steps · {total_frames} frames ≈ {total_secs:.1}s @ 60fps)",
+        steps.len()
+    ))
+    .id_salt("rom-title-recording-timeline")
+    .default_open(true)
+    .show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    !stale && steps.len() < 10_922,
+                    egui::Button::new("+ Add step"),
+                )
+                .clicked()
+            {
+                let insert_at = state.selected + 1;
+                steps.insert(
+                    insert_at,
+                    TitleRecordingStep {
+                        duration: 30,
+                        buttons_15: 0,
+                        buttons_17_packed: 0,
+                    },
+                );
+                state.selected = insert_at;
+                changed = true;
+            }
+            if ui
+                .add_enabled(
+                    !stale && steps.len() < 10_922,
+                    egui::Button::new("Duplicate"),
+                )
+                .clicked()
+            {
+                let copy = steps[state.selected];
+                let insert_at = state.selected + 1;
+                steps.insert(insert_at, copy);
+                state.selected = insert_at;
+                changed = true;
+            }
+            if ui
+                .add_enabled(!stale && steps.len() > 1, egui::Button::new("Delete step"))
+                .clicked()
+            {
+                steps.remove(state.selected);
+                state.selected = state.selected.min(steps.len() - 1);
+                changed = true;
+            }
+        });
+
+        let cur = &mut steps[state.selected];
+        ui.add_enabled_ui(!stale, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.small(format!("Step #{} · Hold frames (0=256):", state.selected));
+                changed |= ui
+                    .add(egui::DragValue::new(&mut cur.duration).range(0..=255))
+                    .changed();
+                for (mask, name) in [
+                    (0x02, "Left"),
+                    (0x01, "Right"),
+                    (0x08, "Up"),
+                    (0x04, "Down"),
+                    (0x80, "B"),
+                    (0x40, "Y"),
+                    (0x10, "Start"),
+                    (0x20, "Select"),
+                ] {
+                    let mut on = cur.buttons_15 & mask != 0;
+                    if ui.checkbox(&mut on, name).changed() {
+                        if on {
+                            cur.buttons_15 |= mask;
+                        } else {
+                            cur.buttons_15 &= !mask;
+                        }
+                        changed = true;
+                    }
+                }
+                for (mask, name) in [(0x80, "A"), (0x20, "L"), (0x10, "R")] {
+                    let mut on = cur.buttons_17_packed & mask != 0;
+                    if ui.checkbox(&mut on, name).changed() {
+                        if on {
+                            cur.buttons_17_packed |= mask;
+                        } else {
+                            cur.buttons_17_packed &= !mask;
+                        }
+                        changed = true;
+                    }
+                }
+            });
+        });
+
+        egui::ScrollArea::vertical()
+            .id_salt("rom-title-recording-steps")
+            .max_height(130.0)
+            .show(ui, |ui| {
+                let mut frame_cursor = 0usize;
+                for (idx, step) in steps.iter().enumerate() {
+                    let dur = step.frame_count();
+                    let label = format!(
+                        "#{idx:03}  f{frame_cursor:04} (+{dur:3}f)  {}",
+                        format_step_buttons(*step)
+                    );
+                    if ui.selectable_label(state.selected == idx, label).clicked() {
+                        state.selected = idx;
+                    }
+                    frame_cursor += dur;
+                }
+            });
+    });
+
+    changed.then(|| encode_title_recording_steps(&steps))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_recording_timeline_codec_round_trips_three_byte_steps() {
+        let steps = vec![
+            TitleRecordingStep {
+                duration: 60,
+                buttons_15: 0x01 | 0x40, // Right + Y
+                buttons_17_packed: 0x00,
+            },
+            TitleRecordingStep {
+                duration: 0, // 256 frames
+                buttons_15: 0x80,
+                buttons_17_packed: 0x80, // A
+            },
+        ];
+        let encoded = encode_title_recording_steps(&steps);
+        assert_eq!(encoded, vec![60, 0x41, 0x00, 0, 0x80, 0x80, 0xff]);
+        assert_eq!(decode_title_recording_steps(&encoded).unwrap(), steps);
+        assert!(decode_title_recording_steps(&[0x01, 0x02, 0xff]).is_none());
+    }
 
     #[test]
     fn level_name_codec_round_trips_ligatures_and_digits() {

@@ -147,7 +147,8 @@ impl RomOverworldEventTilemapEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, ExtendedUiTextKey::EventTilemapEditorTitle))
-                .default_size([540.0, 320.0])
+                .default_size([540.0, 480.0])
+                .vscroll(true)
                 .show(context, |ui| command = self.contents(ui, revision, catalog));
         }
         let approved = self.close_confirmation(context, catalog);
@@ -249,6 +250,19 @@ impl RomOverworldEventTilemapEditor {
                 },
             ));
         });
+        let current_tile = self.selection().ok().map(|(tile, _)| tile);
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_event_tilemap_summary_browser(
+                ui,
+                &workspace.current,
+                current_tile,
+            )
+        });
+        if let Some(tile) = picked {
+            self.tile = format!("{tile:03X}");
+            self.loaded = None;
+            let _ = self.load_selected();
+        }
         command
     }
 

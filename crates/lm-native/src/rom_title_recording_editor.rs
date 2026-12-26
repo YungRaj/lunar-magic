@@ -44,6 +44,7 @@ struct Workspace {
 #[derive(Default)]
 pub(crate) struct RomTitleRecordingEditor {
     workspace: Option<Workspace>,
+    timeline: crate::overworld_subeditor_previews::TitleRecordingTimelineState,
     error: Option<String>,
     pending_close: Option<PendingClose>,
     loader: DocumentLoader,
@@ -191,7 +192,8 @@ impl RomTitleRecordingEditor {
         let mut command = None;
         if self.workspace.is_some() {
             egui::Window::new(text(catalog, ExtendedUiTextKey::TitleRecordingTitle))
-                .default_size([660.0, 520.0])
+                .default_size([660.0, 660.0])
+                .vscroll(true)
                 .show(context, |ui| {
                     command = self.contents(ui, project_revision, catalog);
                 });
@@ -226,6 +228,18 @@ impl RomTitleRecordingEditor {
                 .desired_rows(18)
                 .desired_width(f32::INFINITY),
         );
+        let parsed = parse_recording(&workspace.text);
+        if let Ok(recording) = &parsed
+            && let Some(updated_bytes) =
+                crate::overworld_subeditor_previews::show_title_recording_timeline(
+                    ui,
+                    recording.bytes(),
+                    &mut self.timeline,
+                    stale || busy,
+                )
+        {
+            workspace.text = encode_hex(&updated_bytes);
+        }
         let parsed = parse_recording(&workspace.text);
         match &parsed {
             Ok(recording) => {

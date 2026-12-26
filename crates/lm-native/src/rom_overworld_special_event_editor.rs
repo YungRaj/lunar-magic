@@ -153,7 +153,8 @@ impl RomOverworldSpecialEventEditor {
                 catalog,
                 ExtendedUiTextKey::SpecialEventEditorTitle,
             ))
-            .default_size([520.0, 340.0])
+            .default_size([520.0, 480.0])
+            .vscroll(true)
             .show(context, |ui| {
                 command = self.contents(ui, project_revision, catalog)
             });
@@ -264,6 +265,18 @@ impl RomOverworldSpecialEventEditor {
                 },
             ));
         });
+        let picked = self.workspace.as_ref().and_then(|workspace| {
+            crate::overworld_subeditor_previews::show_special_event_browser(
+                ui,
+                &workspace.current,
+                self.loaded_index,
+            )
+        });
+        if let Some(idx) = picked {
+            self.index = format!("{idx:02X}");
+            self.loaded_index = None;
+            let _ = self.load_selected();
+        }
         command
     }
 
