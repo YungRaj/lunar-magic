@@ -68,6 +68,46 @@ pub(crate) struct VanillaGraphicsEditor {
 }
 
 impl VanillaGraphicsEditor {
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_configure(&mut self, tile: usize) {
+        self.display_palette = GraphicsDisplayPalette::Default;
+        if let Some(controller) = self.controller.as_ref()
+            && let Some(selected) = controller.graphics().tiles.get(tile)
+        {
+            self.selected_tile = tile;
+            self.edit_tile = Some(selected.clone());
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_paint_pixels(&mut self, strokes: &[(usize, usize, u8)]) {
+        let Some(mut tile) = self.selected_tile_clone() else {
+            return;
+        };
+        let mut pixels = *tile.pixels();
+        for &(x, y, color) in strokes {
+            if x < 8 && y < 8 {
+                pixels[y * 8 + x] = color & 0x0f;
+                self.foreground_color = color & 0x0f;
+            }
+        }
+        tile = IndexedTile::new(pixels);
+        if self.apply_tile_at(self.selected_tile, tile.clone()) {
+            self.edit_tile = Some(tile);
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(&self, app: &AppState) -> Result<Command, String> {
+        let snapshot = app.controller_snapshot().map_err(|e| e.to_string())?;
+        prepare_commit(
+            self.controller
+                .as_ref()
+                .ok_or_else(|| "graphics controller is closed".to_owned()),
+            &snapshot,
+        )
+    }
+
     pub(crate) fn toggle_grid_color(&mut self) -> &'static str {
         self.tile_grid
             .apply_f8(egui::Modifiers {

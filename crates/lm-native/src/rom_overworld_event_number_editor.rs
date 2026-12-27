@@ -78,6 +78,11 @@ impl RomOverworldEventNumberEditor {
             .map_err(|error| error.to_string())
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
     }

@@ -84,6 +84,67 @@ impl RomSharedPaletteEditor {
             .staged_recovery_snapshot(app)
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_color(&mut self, index: usize, color: Bgr555) {
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        self.undo_stack.push(workspace.current.clone());
+        self.redo_stack.clear();
+        let _ = workspace.replace_color(index, color);
+        self.selected = index;
+        self.page = index / 256;
+        let _ = self.load_selected();
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_interpolate_range(
+        &mut self,
+        start: usize,
+        end: usize,
+        start_color: Bgr555,
+        end_color: Bgr555,
+    ) {
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        self.undo_stack.push(workspace.current.clone());
+        self.redo_stack.clear();
+        let _ = workspace.replace_color(start, start_color);
+        let _ = workspace.replace_color(end, end_color);
+        if let Ok(updated) = workspace.current.palette()
+            && let Some(changes) =
+                crate::rom_palette_editor::tools::interpolate_palette_range_with_predicate(
+                    &updated.colors[..256.min(updated.colors.len())],
+                    |_| true,
+                    start,
+                    end,
+                    false,
+                    false,
+                )
+        {
+            for change in changes {
+                let _ = workspace.replace_color(change.index, change.color);
+            }
+        }
+        self.selected = usize::midpoint(start, end);
+        self.page = self.selected / 256;
+        let _ = self.load_selected();
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(
+        &self,
+        project_revision: u64,
+    ) -> Result<Option<Command>, String> {
+        self.prepare_commit(project_revision)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
     }

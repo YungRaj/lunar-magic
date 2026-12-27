@@ -91,6 +91,43 @@ impl RomOverworldLevelNameEditor {
             .map_err(|error| error.to_string())
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_select_level(&mut self, level_hex: &str) {
+        self.level = level_hex.into();
+        self.tile = "00".into();
+        self.loaded = None;
+        let _ = self.load_selected();
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_level_name_text(&mut self, level_hex: &str, text: &str) {
+        self.level = level_hex.into();
+        self.tile = "00".into();
+        if let Ok((slot, _)) = self.selection()
+            && let Some(workspace) = self.workspace.as_mut()
+        {
+            extend_names_through(&mut workspace.current, slot);
+            workspace.current.names[slot].tiles =
+                crate::overworld_subeditor_previews::encode_level_name_text(text);
+            self.preview.invalidate();
+            self.loaded = None;
+            let _ = self.load_selected();
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(
+        &self,
+        project_revision: u64,
+    ) -> Result<Option<Command>, String> {
+        self.prepare_commit(project_revision)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
     }

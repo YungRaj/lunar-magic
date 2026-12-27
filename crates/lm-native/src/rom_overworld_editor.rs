@@ -785,6 +785,131 @@ pub(crate) struct RomOverworldEditor {
 }
 
 impl RomOverworldEditor {
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_configure_overworld(
+        &mut self,
+        submap: usize,
+        camera: (usize, usize),
+        completed_reveals: usize,
+        special_world: bool,
+    ) {
+        self.composed_map = submap.min(6);
+        self.composed_main_camera_x = camera.0;
+        self.composed_main_camera_y = camera.1;
+        self.completed_reveals = completed_reveals;
+        self.preview_event_reveals_up_to = completed_reveals > 0;
+        self.selected_event_reveal = completed_reveals.saturating_sub(1);
+        self.special_world_palette = special_world;
+        self.rendered_key = None;
+        self.raw_rendered_key = None;
+        self.direct_tile_rendered_map = None;
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_layer_and_tool(&mut self, layer: usize, brush: bool) {
+        self.layer = layer.min(1);
+        self.paint_tool = if brush {
+            MapPaintTool::Brush
+        } else {
+            MapPaintTool::Select
+        };
+        self.rendered_key = None;
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_paint_layer2_from_sample(
+        &mut self,
+        coords: &[(usize, usize)],
+        sample: (usize, usize),
+    ) {
+        self.layer = 1;
+        self.paint_tool = MapPaintTool::Brush;
+        let Some(workspace) = self.main_layer2_workspace.as_mut() else {
+            return;
+        };
+        let Ok(sample_tile) = workspace
+            .controller
+            .layer()
+            .tile(sample.0, sample.1)
+        else {
+            return;
+        };
+        push_main_undo(workspace);
+        let edits: Vec<lm_app::OverworldControllerEdit> = coords
+            .iter()
+            .map(|&(x, y)| lm_app::OverworldControllerEdit::SetLayerTile {
+                layer: lm_app::OverworldLayerId::Layer2,
+                x,
+                y,
+                tile: sample_tile,
+            })
+            .collect();
+        let _ = workspace.controller.apply_edits(&edits);
+        self.tile = format!("{sample_tile:04X}");
+        self.active_tile = self.tile.clone();
+        self.rendered_key = None;
+        self.raw_rendered_key = None;
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_paint_layer1_tile(&mut self, x: usize, y: usize, tile: u16) {
+        self.layer = 0;
+        self.paint_tool = MapPaintTool::Brush;
+        if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+            push_main_undo(workspace);
+            let _ = workspace.layer1.set_tile(x, y, tile);
+            workspace.layer1_revision = workspace.layer1_revision.wrapping_add(1);
+            self.tile = format!("{tile:04X}");
+            self.active_tile = self.tile.clone();
+            self.rendered_key = None;
+            self.raw_rendered_key = None;
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_undo(&mut self) {
+        self.undo_main_overworld();
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_redo(&mut self) {
+        self.redo_main_overworld();
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_apply_custom_theme(&mut self, preset_index: usize) {
+        let map = self.composed_map.min(6);
+        let special_world = self.special_world_palette;
+        let preset = image_import::OverworldThemePreset::ALL
+            [preset_index.min(image_import::OverworldThemePreset::ALL.len() - 1)];
+        if let Some(workspace) = self.main_layer2_workspace.as_mut() {
+            push_main_undo(workspace);
+            if workspace.custom_palettes.is_none() {
+                workspace.custom_palettes = Some(seed_custom_overworld_palettes(workspace));
+            }
+            let current = active_main_palette(workspace, map, special_world);
+            let themed = preset.apply(&current);
+            set_active_main_palette(workspace, map, special_world, themed);
+            workspace.palette_revision = workspace.palette_revision.wrapping_add(1);
+            self.rendered_key = None;
+            self.raw_rendered_key = None;
+            self.map16_rendered_key = None;
+            self.direct_tile_rendered_map = None;
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(&mut self) -> Result<Option<Command>, String> {
+        self.prepare_main_layer2_commit().map(Some)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.main_layer2_workspace = None;
+        self.workspace = None;
+        self.pending_close = None;
+    }
+
     pub(crate) fn take_live_preview_request(&mut self) -> bool {
         std::mem::take(&mut self.live_preview_requested)
     }

@@ -436,6 +436,42 @@ macro_rules! tilemap_editor_wrapper {
                 self.0.show(context, revision, catalog)
             }
 
+            #[cfg(feature = "visual-smoke")]
+            #[allow(dead_code)]
+            pub(crate) fn demo_configure(&mut self, zoom: u8, show_grid: bool, show_picker: bool) {
+                self.0.preview.zoom = zoom;
+                self.0.preview.show_grid = show_grid;
+                self.0.preview.show_picker = show_picker;
+                self.0.preview.paint_mode = true;
+            }
+
+            #[cfg(feature = "visual-smoke")]
+            #[allow(dead_code)]
+            pub(crate) fn demo_paint_tile(&mut self, row: usize, col: usize, word: u16) {
+                if let Some(workspace) = self.0.workspace.as_mut()
+                    && workspace.set_word((0, row, col), word).is_ok()
+                {
+                    self.0.form.row = format!("{row:02X}");
+                    self.0.form.column = format!("{col:02X}");
+                    self.0.form.value = format!("{word:04X}");
+                    self.0.preview.bump();
+                }
+            }
+
+            #[cfg(feature = "visual-smoke")]
+            #[allow(dead_code)]
+            pub(crate) fn demo_prepare_commit(
+                &self,
+                project_revision: u64,
+            ) -> Result<Option<Command>, String> {
+                self.0.prepare_commit(project_revision)
+            }
+
+            #[cfg(feature = "visual-smoke")]
+            pub(crate) fn demo_close(&mut self) {
+                self.0.clear();
+            }
+
             pub(crate) fn commit_succeeded(&mut self) {
                 self.0.commit_succeeded();
             }

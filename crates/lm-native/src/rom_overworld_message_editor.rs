@@ -48,6 +48,29 @@ impl RomOverworldMessageEditor {
             .staged_recovery_snapshot(app)
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_message_text(&mut self, msg_index: usize, text: &str) {
+        if let Some(workspace) = self.workspace.as_mut() {
+            let msg = crate::overworld_subeditor_previews::encode_overworld_message_text(text);
+            let _ = workspace.set_message(msg_index, msg);
+            self.preview.invalidate();
+            let _ = self.form.load(workspace);
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(
+        &self,
+        project_revision: u64,
+    ) -> Result<Option<Command>, String> {
+        self.prepare_commit(project_revision)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
     }

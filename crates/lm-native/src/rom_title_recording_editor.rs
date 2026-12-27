@@ -116,6 +116,30 @@ impl RomTitleRecordingEditor {
             .map_err(|error| error.to_string())
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_timeline_hex(&mut self, hex: &str) {
+        if let Some(workspace) = self.workspace.as_mut() {
+            workspace.text = hex.into();
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(
+        &self,
+        project_revision: u64,
+    ) -> Result<Option<Command>, String> {
+        let workspace = self
+            .workspace
+            .as_ref()
+            .ok_or_else(|| "title-recording workspace is closed".to_owned())?;
+        Self::prepare_commit(workspace, project_revision)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
     }

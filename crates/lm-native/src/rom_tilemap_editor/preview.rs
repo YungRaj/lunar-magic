@@ -32,13 +32,15 @@ impl TilemapPreviewAssets {
 
         // Ghidra LoadTitleScreenLayer3Graphics ($004C0940) / LoadCreditsLayer3Graphics ($004C15C0):
         // Default 2bpp Layer 3 slots 0..3 map to GFX28, GFX29, GFX2A, GFX2B (DAT_005E76FC reverse).
-        // When Level $C7's expanded header has bit 14 ($4000) set, fields[15 - slot] override LG1..LG4.
-        let mut slots: [u16; 4] = [0x28, 0x29, 0x2a, 0x2b];
+        // When Level $C7's installed expanded header has bit 14 ($4000) set, fields[15 - slot]
+        // override LG1..LG4. Only read expanded settings when the runtime table is actually
+        // installed (not uninitialized 0xFF bytes in a freshly expanded ROM).
+        let default_slots: [u16; 4] = [0x28, 0x29, 0x2a, 0x2b];
+        let mut slots = default_slots;
         if kind == TilemapKind::Title
-            && let Ok(record) = project.load_expanded_level_settings(
-                0x00c7,
-                lm_profile::smw_us_v1_expanded_settings_layout(),
-            )
+            && let Ok(Some(settings_layout)) =
+                lm_profile::smw_us_v1_installed_expanded_settings_layout(project)
+            && let Ok(record) = project.load_expanded_level_settings(0x00c7, settings_layout)
         {
             let header = lm_level::ExpandedLevelHeader::from(&record);
             if header.fields[0] & 0x4000 != 0 {
@@ -52,7 +54,20 @@ impl TilemapPreviewAssets {
         }
 
         for (slot, file) in slots.into_iter().enumerate() {
-            if let Some(bytes) = load_layer3_graphics_bytes(project, graphics_layout, mapper, file)
+            let bytes = load_layer3_graphics_bytes(project, graphics_layout, mapper, file)
+                .or_else(|| {
+                    (file != default_slots[slot])
+                        .then(|| {
+                            load_layer3_graphics_bytes(
+                                project,
+                                graphics_layout,
+                                mapper,
+                                default_slots[slot],
+                            )
+                        })
+                        .flatten()
+                });
+            if let Some(bytes) = bytes
                 && let Some(slice) = bytes.get(..0x0800)
                 && let Ok(mut decoded) = lm_graphics::decode_planar_tiles(slice, 2)
             {

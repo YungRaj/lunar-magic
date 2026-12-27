@@ -311,6 +311,80 @@ impl RomMap16Editor {
             .map_err(|error| error.to_string())
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_select_page_and_tile(&mut self, page: usize, tile: usize, show_grid: bool) {
+        self.page = page;
+        self.tile = tile;
+        self.show_grid = show_grid;
+        self.page_zoom_percent = 180;
+        if self.search_start.trim().is_empty() {
+            self.search_start = "80000".into();
+        }
+        if self.search_end.trim().is_empty() {
+            self.search_end = "100000".into();
+        }
+        self.loaded = None;
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_edit_quadrant(
+        &mut self,
+        quadrant: usize,
+        tile_hex: &str,
+        palette: u8,
+        x_flip: bool,
+        y_flip: bool,
+    ) {
+        let Some(pages) = self
+            .workspace
+            .as_ref()
+            .map(|w| w.controller.set().pages.len())
+        else {
+            return;
+        };
+        self.quadrant = quadrant.min(3);
+        self.subtile.tile = tile_hex.to_owned();
+        self.subtile.palette = palette.min(7);
+        self.subtile.x_flip = x_flip;
+        self.subtile.y_flip = y_flip;
+        if let Ok(subtile) = self.subtile.parse() {
+            self.apply(Map16ControllerEdit::SetSubtile {
+                address: self.address(),
+                quadrant: map16_subtile_form::quadrant(self.quadrant),
+                subtile,
+                resolution_limit: pages * Map16Page::TILE_COUNT,
+            });
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_acts_like(&mut self, acts_like: u16) {
+        let Some(pages) = self
+            .workspace
+            .as_ref()
+            .map(|w| w.controller.set().pages.len())
+        else {
+            return;
+        };
+        self.acts_like = format!("{acts_like:04X}");
+        self.apply(Map16ControllerEdit::SetActsLike {
+            address: self.address(),
+            acts_like,
+            resolution_limit: pages * Map16Page::TILE_COUNT,
+        });
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(&self) -> Result<Command, String> {
+        self.prepare_commit()
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.workspace = None;
+        self.pending_close = None;
+    }
+
     pub(crate) const fn selection_generation(&self) -> u64 {
         self.selection_generation
     }

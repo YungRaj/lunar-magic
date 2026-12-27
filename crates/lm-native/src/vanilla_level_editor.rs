@@ -792,6 +792,236 @@ fn wrapping_index(value: u8, delta: i8, modulus: u8) -> u8 {
 }
 
 impl VanillaLevelEditor {
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_configure_view(
+        &mut self,
+        game_preview: bool,
+        show_tools: bool,
+        camera_major_offset: i16,
+    ) {
+        self.game_preview = Some(game_preview);
+        self.tools_panel_visible = Some(show_tools);
+        self.preview_camera_major_offset = camera_major_offset;
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_level_palette_indices(&self) -> (usize, usize, usize) {
+        let Some(controller) = self.controller.as_ref() else {
+            return (0, 0x08, 0x78);
+        };
+        let header = controller.level().layer1.header;
+        let bg_color = usize::from(header.background_color());
+        let bg_pal = 0x08 + usize::from(header.background_palette()) * 12;
+        let fg_pal = 0x78 + usize::from(header.foreground_palette()) * 12;
+        (bg_color, bg_pal, fg_pal)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_insert_object_at(
+        &mut self,
+        command_id: u8,
+        parameter: u8,
+        screen: u16,
+        x: u8,
+        y: u8,
+    ) -> Option<usize> {
+        let controller = self.controller.as_mut()?;
+        let before = controller.level().layer1.objects.records.clone();
+        let low_y = y & 0x0f;
+        let high_y = y >= 0x10;
+        let coords = ObjectCoordinateNibbles {
+            first: low_y,
+            second: x & 0x0f,
+        };
+        let byte0 = ((command_id & 0x30) << 1) | low_y;
+        let byte1 = ((command_id & 0x0f) << 4) | (x & 0x0f);
+        let record = ObjectRecord::new(vec![byte0, byte1, parameter]).ok()?;
+        controller
+            .apply_edits(&[NativeLevelEdit::Objects(vec![
+                ObjectEdit::InsertOrdinaryAtPosition {
+                    record,
+                    screen,
+                    coordinates: coords,
+                    perpendicular_high: high_y,
+                },
+            ])])
+            .ok()?;
+        let after = &controller.level().layer1.objects.records;
+        // Find exact index where the new record was inserted in screen-sorted order.
+        let inserted = before
+            .iter()
+            .zip(after.iter())
+            .position(|(a, b)| a != b)
+            .unwrap_or_else(|| after.len().saturating_sub(1));
+        self.selected_object = inserted;
+        self.selected_object_group = vec![inserted];
+        self.invalidate_graphics_preview();
+        Some(inserted)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_resize_object(&mut self, index: usize, parameter: u8) {
+        if let Some(controller) = self.controller.as_mut()
+            && controller
+                .apply_edits(&[NativeLevelEdit::Objects(vec![ObjectEdit::SetParameter {
+                    index,
+                    parameter,
+                }])])
+                .is_ok()
+        {
+            self.selected_object = index;
+            self.selected_object_group = vec![index];
+            self.invalidate_graphics_preview();
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_move_object(&mut self, index: usize, screen: u16, x: u8, y: u8) {
+        if let Some(controller) = self.controller.as_mut() {
+            let coords = ObjectCoordinateNibbles {
+                first: y & 0x0f,
+                second: x & 0x0f,
+            };
+            if controller
+                .apply_edits(&[NativeLevelEdit::Objects(vec![
+                    ObjectEdit::RelocateOrdinaryPosition {
+                        index,
+                        screen,
+                        coordinates: coords,
+                        perpendicular_high: y >= 0x10,
+                    },
+                ])])
+                .is_ok()
+            {
+                self.selected_object = index;
+                self.selected_object_group = vec![index];
+                self.invalidate_graphics_preview();
+            }
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_insert_sprite(
+        &mut self,
+        sprite_number: u8,
+        screen: u8,
+        x: u8,
+        y: u8,
+    ) -> Option<usize> {
+        let controller = self.controller.as_mut()?;
+        let lengths = SpriteLengthTable::standard();
+        let mut record = lm_level::SpriteRecord {
+            encoded: vec![0, 0, sprite_number],
+        };
+        record
+            .set_native_fields(
+                NativeSpriteRecordFields {
+                    sprite_number,
+                    screen,
+                    x: x & 0x0f,
+                    y_low: y & 0x1f,
+                    extra_bits: 0,
+                },
+                &lengths,
+            )
+            .ok()?;
+        let index = controller.level().sprites.tokens.len();
+        controller
+            .apply_edits(&[NativeLevelEdit::InsertSprite {
+                index,
+                token: SpriteToken::Record(record),
+            }])
+            .ok()?;
+        self.selected_sprite = index;
+        self.selected_sprite_group = vec![index];
+        self.invalidate_graphics_preview();
+        Some(index)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_move_sprite(
+        &mut self,
+        index: usize,
+        sprite_number: u8,
+        screen: u8,
+        x: u8,
+        y: u8,
+    ) {
+        if let Some(controller) = self.controller.as_mut() {
+            let lengths = SpriteLengthTable::standard();
+            let mut record = lm_level::SpriteRecord {
+                encoded: vec![0, 0, sprite_number],
+            };
+            if record
+                .set_native_fields(
+                    NativeSpriteRecordFields {
+                        sprite_number,
+                        screen,
+                        x: x & 0x0f,
+                        y_low: y & 0x1f,
+                        extra_bits: 0,
+                    },
+                    &lengths,
+                )
+                .is_ok()
+                && controller
+                    .apply_edits(&[NativeLevelEdit::ReplaceSprite {
+                        index,
+                        token: SpriteToken::Record(record),
+                    }])
+                    .is_ok()
+            {
+                self.selected_sprite = index;
+                self.selected_sprite_group = vec![index];
+                self.invalidate_graphics_preview();
+            }
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_undo(&mut self) {
+        if let Some(controller) = self.controller.as_mut()
+            && controller.undo()
+        {
+            self.invalidate_graphics_preview();
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_redo(&mut self) {
+        if let Some(controller) = self.controller.as_mut()
+            && controller.redo()
+        {
+            self.invalidate_graphics_preview();
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_expand_rom_command(&self, app: &AppState) -> Option<Command> {
+        let snapshot = app.controller_snapshot().ok()?;
+        let img = RomImage::from_bytes(snapshot.rom_bytes).ok()?;
+        if img.logical_len() <= 0x80_000 {
+            Some(Command::ExpandRom(RomExpansionCommand {
+                expected_revision: snapshot.revision,
+                mapper: snapshot.identity.mapper,
+                target_logical_len: 0x10_0000,
+                fill: 0xff,
+                checksum_field: snapshot.identity.internal_header_offset + 0x1c,
+            }))
+        } else {
+            None
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(&self, app: &AppState) -> Result<Option<Command>, String> {
+        let snapshot = app.controller_snapshot().map_err(|e| e.to_string())?;
+        let Some(controller) = self.controller.as_ref() else {
+            return Ok(None);
+        };
+        prepare_commit_with_auto_screen(controller, &snapshot, true).map(Some)
+    }
+
     pub(crate) fn set_auto_deselect_on_editor_select(&mut self, enabled: bool) {
         self.auto_deselect_on_editor_select = enabled;
     }

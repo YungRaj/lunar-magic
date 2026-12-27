@@ -47,6 +47,29 @@ impl RomBossSequenceEditor {
             .staged_recovery_snapshot(app)
     }
 
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_set_boss_text(&mut self, message: usize, text: &str) {
+        if let Some(workspace) = self.workspace.as_mut()
+            && preview::encode_boss_message_text(workspace, message, text).is_ok()
+        {
+            self.preview.sync(workspace, message);
+            let _ = self.form.load(workspace);
+        }
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_prepare_commit(
+        &self,
+        project_revision: u64,
+    ) -> Result<Option<Command>, String> {
+        self.prepare_commit(project_revision)
+    }
+
+    #[cfg(feature = "visual-smoke")]
+    pub(crate) fn demo_close(&mut self) {
+        self.clear();
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
     }

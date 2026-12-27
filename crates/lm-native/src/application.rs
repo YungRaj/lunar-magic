@@ -88,6 +88,8 @@ use lm_app::{
     ShortcutConfig, ToolConfig, ToolbarConfig, UiTextKey, UserToolbar,
 };
 
+#[cfg(feature = "visual-smoke")]
+mod demo_walkthrough;
 mod document_menus;
 mod menus;
 mod rom_menus;
@@ -312,6 +314,8 @@ pub(crate) struct NativeApplication {
     visual_smoke_frames: u8,
     #[cfg(feature = "visual-smoke")]
     visual_smoke_requested: bool,
+    #[cfg(feature = "visual-smoke")]
+    demo_walkthrough: demo_walkthrough::DemoWalkthroughState,
 }
 
 impl NativeApplication {
@@ -3852,6 +3856,9 @@ mod preference_tests {
 #[cfg(feature = "visual-smoke")]
 impl NativeApplication {
     fn capture_visual_smoke(&mut self, context: &egui::Context) {
+        if self.advance_demo_walkthrough(context) {
+            return;
+        }
         let Ok(path) = std::env::var("LM_NATIVE_SCREENSHOT_TO") else {
             return;
         };
