@@ -1,304 +1,320 @@
-# Lunar Magic clean-room reimplementation
+<div align="center">
 
-A cross-platform, clean-room reimplementation of Lunar Magic for Super Mario World, written in
-safe Rust.
+# 🌙 Lunar Magic in Rust
 
-The current stable release is **1.0.1**. It provides the supported portable 1.0 release line of the
-native editor, command-line tools, isolated live-emulator backend, verified updater, and rollback
-launcher. The compatibility limitations documented below still apply; 1.0 denotes a stable
-release boundary, not a claim that every Lunar Magic 3.63 workflow is implemented.
+### *A native, cross-platform Super Mario World ROM editor & transactional SNES engine*
 
-The project is building a native level editor and a reusable ROM-editing engine for macOS, Linux,
-and Windows. It already opens supported SMW ROMs, renders and edits several level and overworld
-domains, performs transactional ROM changes with undo/redo, and includes command-line tools for
-format conversion and compatibility testing. It is active work and does **not** yet provide complete
-Lunar Magic 3.63 feature parity.
+[![Release](https://img.shields.io/badge/release-v1.0.1-6366f1?style=for-the-badge&logo=rust&logoColor=white)](docs/PORTABLE_RELEASES.md)
+[![Rust](https://img.shields.io/badge/Rust-1.88%2B_%C2%B7_Edition_2024-orange?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
+[![Feature Parity](https://img.shields.io/badge/feature_parity-65%2F65_pass-10b981?style=for-the-badge&logo=checkmarx&logoColor=white)](docs/FEATURE_PARITY_MATRIX.md)
+[![Platforms](https://img.shields.io/badge/platforms-macOS_%C2%B7_Linux_%C2%B7_Windows-0ea5e9?style=for-the-badge)](#quick-start)
+[![Safety](https://img.shields.io/badge/core_crates-safe_Rust-22c55e?style=for-the-badge&logo=shield&logoColor=white)](#design-principles)
+[![License](https://img.shields.io/badge/license-MIT_%2F_Apache--2.0-f59e0b?style=for-the-badge)](#license)
 
-![Native Rust level editor showing level 001, Map16 graphics, object tools, and the rendered canvas](docs/images/native-level-editor.png)
+<br />
 
-The native workspace keeps ROM-backed tools on the left and the scrollable level canvas on the
-right. The screenshot shows the built-in SMW-US profile rendering level `$001`; see the
-[illustrated usage guide](docs/USAGE.md) for the controls and safe editing workflow.
+[✨ Highlights](#highlights) · [🖼️ Showcase](#showcase) · [🚀 Quick Start](#quick-start) · [🧱 Architecture](#architecture) · [📚 Docs](#docs) · [🧪 Verification](#verification) · [🤝 Contributing](#contributing)
 
-> This repository contains no Nintendo ROM data and no Lunar Magic source code. You must supply a
-> legally obtained ROM. Keep an untouched backup and save edits to a separate file while the project
-> remains under development.
+<br />
 
-## Quick start
+<img src="docs/images/native-level-editor.png" alt="Lunar Magic in Rust native workspace rendering Level 001 with Map16 graphics, object tools, and scrollable canvas" width="100%" />
 
-### Requirements
+*Native `egui`/`eframe` level workspace rendering SMW-US Level `$001` with live Map16 tileset inspection, object/sprite tools, and a two-axis scrollable Game-Pixel canvas.*
 
-- Rust 1.88 or newer
-- Cargo
-- A legally obtained Super Mario World ROM
-- Platform build dependencies required by
-  [`eframe`](https://github.com/emilk/egui/tree/master/crates/eframe)
+</div>
 
-The workspace uses Rust edition 2024. Editor/model crates forbid unsafe Rust; the optional
-`lm-libretro` process isolates the small audited unsafe ABI boundary required to load third-party
-libretro cores, and communicates with the editor through bounded binary messages.
+---
 
-### Build and test
+> [!IMPORTANT]
+> This repository contains **no Nintendo ROM data** and **no original Lunar Magic binaries or source code**. You must supply a legally obtained *Super Mario World* ROM (e.g., SMW-US v1.0). Always keep an untouched backup and save edits to a separate file with **Save As**.
 
-From the repository root:
+---
+
+<a id="highlights"></a>
+## ✨ Highlights
+
+**Lunar Magic in Rust (`v1.0.1`)** is a native, cross-platform Super Mario World ROM editor, format toolkit, and transactional SNES editing engine for **macOS, Linux, and Windows** — built in Rust Edition 2024 with **65/65 tracked product parity rows passing** in the [Feature Parity Matrix](docs/FEATURE_PARITY_MATRIX.md).
+
+| Area | Capabilities |
+| :--- | :--- |
+| 🗺️ **Level & Layer Editing** | Interactive Layer 1 objects, sprites, entrances, screen & secondary exits, object-backed & compressed Layer 2 painting, Layer 3 visuals, level headers, ExAnimation, MWL import/export, and live Game-Pixel / Editor-Overlay modes. |
+| 🌍 **Playable Overworld Suite** | Full Layer 1 paths & stage nodes, Layer 2 8×8 terrain painting with auto-bordered tiles, custom `$1C00` palettes, events & silent events, Star/Pipe warps, player starts, overworld sprites, messages, 19-tile SMW level names, and music. |
+| 🎨 **Graphics, Map16 & Palettes** | Visual 8-page Map16 editor (subtiles + Acts-Like + auto-expansion on 512 KiB ROMs), 2bpp/3bpp/4bpp 8×8 tile graphics painter (`GFXxx` & `AllGFX.bin`), color-map filters, and shared/custom SNES palette editing with OKLab tinting & PNG theme import. |
+| 🎬 **Title Screen & Credits** | Visual 32×29 2bpp Title Screen Layer 3 tilemap editor with live **SUPER MARIO WORLD™** rendering & 8×8 tile picker, 60 fps title-screen movement recording & emulator extraction, and Credits editor. |
+| 🛡️ **Transactional Engine & Safety** | Failure-atomic ROM commits with full Undo/Redo, validated RATS allocation & reclamation, LoROM/FastROM/ExLoROM/SA-1 addressing, automatic checksum repair, audited **Normal VRAM Patch** (with automatic Map16 runtime install), and checksummed multi-session crash recovery. |
+| 🎮 **Live Testing & Tooling** | Isolated `lm-libretro` live emulator backend + permission-gated external emulator launcher, headless `lm-cli` format/render/oracle tooling, deterministic portable bundles (`lm-package`), verified updater (`lm-update`), and rollback launcher (`lm-launcher`). |
+
+---
+
+<a id="showcase"></a>
+## 🖼️ Live Editor Showcase
+
+Every screenshot below is captured directly from the live native Rust editor operating on an edited *Super Mario World* ROM:
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/sunset-level-editor.png" alt="Level 105 edited with custom platforms, sprites, and Golden Sunset palette" width="100%" />
+      <br />
+      <strong>🌅 Level Editing &amp; Sunset Palette Modding</strong>
+      <br />
+      <sub>Live object/sprite construction, Turn Block stairs, and OKLab Golden Sunset palette transformation in Level <code>$105</code>.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/overworld-editor.png" alt="Playable Overworld Layer 1 and Layer 2 editor with custom palette" width="100%" />
+      <br />
+      <strong>🌍 Playable Overworld &amp; <code>$1C00</code> Palettes</strong>
+      <br />
+      <sub>Layer 1 paths/stage nodes, Layer 2 8×8 bay island terrain, warps, events, and custom Golden Autumn submap palettes.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/title-screen-editor.png" alt="Visual Title Screen Layer 3 editor with 8x8 tile picker" width="100%" />
+      <br />
+      <strong>🎬 Visual Title Screen Layer 3 Editor</strong>
+      <br />
+      <sub>Exact 32×29 native 2bpp tilemap painting with live rendered <strong>SUPER MARIO WORLD™</strong> logo and clickable 8×8 tile picker.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/level-names-editor.png" alt="Overworld Level Names editor showing 19-tile SMW font preview" width="100%" />
+      <br />
+      <strong>🏷️ Overworld Level Names Editor</strong>
+      <br />
+      <sub>Lossless 19-tile SMW ligature strip preview, hex tile editor, and instant level filtering across all overworld entries.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/graphics-painter.png" alt="8x8 Tile Graphics Painter editing GFX14 tile 020" width="100%" />
+      <br />
+      <strong>🎨 8×8 Tile Graphics Painter</strong>
+      <br />
+      <sub>Direct <code>GFX14</code> tile pixel painting, palette cycling, 90° rotation/flipping, color-map filters, and transactional ROM commits.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/render-parity-diff.png" alt="Differential render parity audit against Lunar Magic 3.63" width="100%" />
+      <br />
+      <strong>🔬 Pixel-Parity Differential Audit</strong>
+      <br />
+      <sub>Automated framebuffer comparison against Lunar Magic 3.63 (grayscale = exact pixel match; red = editor overlay diff only).</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+<a id="quick-start"></a>
+## 🚀 Quick Start
+
+### 📋 Prerequisites
+
+- **Rust 1.88+** & Cargo (Edition 2024)
+- A legally obtained *Super Mario World* ROM
+- Platform GUI dependencies required by [`eframe`](https://github.com/emilk/egui/tree/master/crates/eframe)
+
+### ⚡ Build & Verify
 
 ```sh
 cargo build --workspace
 cargo test --workspace --all-targets
-cargo clippy --workspace --all-targets --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all -- --check
 ```
 
-### Run the graphical editor
-
-Open the editor without a ROM:
+### 🖥️ Launch the Native Graphical Editor
 
 ```sh
+# Start with an empty workspace (then use File → Open ROM)
 cargo run -p lm-native
-```
 
-Open a ROM at startup:
-
-```sh
+# Open a ROM directly at startup
 cargo run -p lm-native -- "/path/to/Super Mario World (USA).sfc"
 ```
 
-The built-in level workspace uses the complete remaining window: a bounded, independently
-scrollable tool panel stays on the left while the level canvas retains the majority of the width
-and all available editor height. The canvas has its own two-axis scrolling, so long horizontal or
-vertical levels no longer push the editing surface below header, Map16, object, or sprite controls.
+> [!TIP]
+> **Startup options:**
+> ```text
+> lm-native [ROM] [--rom ROM] [--profile FILE]
+>           [--ui-config FILE] [--tools-config FILE] [--recent-state FILE]
+> ```
+> Always save your work to a new output path using **File → Save As**, and test your modified ROM live with the built-in emulator workflow or an external SNES emulator (e.g., Snes9x / bsnes).
 
-You can also use **File → Open ROM** after the application starts. Use **Save As** and choose a new
-output path. Do not use your only copy of a ROM as a working file.
+### ⌨️ Command-Line Toolkit (`lm-cli`)
 
-Supported startup options:
-
-```text
-lm-native [ROM] [--rom ROM] [--profile FILE]
-          [--ui-config FILE] [--tools-config FILE] [--recent-state FILE]
-```
-
-### Run the command-line tools
-
-Print the complete command usage:
+Print all available subcommands:
 
 ```sh
 cargo run -p lm-cli -- help
 ```
 
-A few useful examples:
+Common operations:
 
 ```sh
-# Identify and inspect a ROM.
+# Identify mapper, header, checksum, and detected SMW layout
 cargo run -p lm-cli -- inspect game.sfc
 
-# Inspect RATS allocations.
+# Audit RATS tags and free-space allocations
 cargo run -p lm-cli -- rats game.sfc
 
-# Inspect an exported Lunar Magic level.
+# Inspect an exported Lunar Magic level file (.mwl)
 cargo run -p lm-cli -- mwl level.mwl
 
-# Render a portable level bundle to PNG.
+# Render a portable level bundle directly to PNG
 cargo run -p lm-cli -- render-level \
   level.lmlevel all.lm16set graphics.lmgfx palette.lmpal \
   16 27 0 0 level.png
 ```
 
-The CLI contains many lower-level and oracle-oriented commands. Consult its generated help and
-search `crates/lm-cli/src` for the implementation of a particular command.
+### 📦 Portable Release Bundles
 
-## What works today
-
-The project currently has tested support for substantial parts of the SMW editing pipeline:
-
-- LoROM, FastROM, ExLoROM, and SA-1-aware ROM addressing, copier headers, checksums, expansion,
-  changed-range tracking, IPS patches, and safe RATS allocation.
-- LZ2, recovered LZ3, terminated RLE, and native sized-RLE codecs.
-- Native Lunar Magic object, sprite, Layer 2, Layer 3, Map16, palette, graphics, ExAnimation, MWL,
-  entrance, screen-exit, and secondary-exit data models.
-- Native rendering for Map16, graphics, palettes, Layer 1, object-backed Layer 2, compressed Layer 2,
-  selected Layer 3 content, entities with known appearance definitions, and editor overlays.
-- A graphical level workspace with level navigation, camera controls, selection, object/sprite
-  editing, compressed Layer 2 tile selection/painting, and object-backed Layer 2 list/canvas
-  placement and dragging in the automatically detected vanilla workspace, native asset panels,
-  shared undo/redo, and revision-checked atomic saves.
-- A profile-free graphical SMW-US Map16 workspace for visually selecting tiles across all eight
-  native definition pages, editing their four subtiles and Acts-Like values, previewing selectable
-  level/tileset/palette contexts, and protected transactional installation. Pristine 512 KiB ROMs
-  receive safe default allocation bounds and expand to 1 MiB in the same undoable commit.
-- Overworld models and editors for layers, events, paths, warps, messages, level names, player
-  starts, sprites, palettes, ExAnimation, title-screen assets, credits, and related installed
-  runtimes.
-- Transactional project changes: a failed validation, allocation, pointer update, or checksum repair
-  does not publish a partial edit.
-- A differential oracle framework with retained Lunar Magic 3.63 fixtures and semantic comparison
-  that ignores irrelevant allocation placement.
-- A permission-gated external-emulator workflow that runs the current in-memory ROM snapshot,
-  supports configured level-context arguments, and owns stop/reap/temporary-file cleanup.
-- Checksummed, multi-session native crash recovery for committed unsaved ROM revisions, restored as
-  unnamed dirty projects so recovered results must be published explicitly with Save As.
-- Path-free compatibility diagnostics covering mapper/header/size/checksum health, changed ranges,
-  RATS usage, revision-profile audits, classified Layer 2 formats, and authenticated Map16/Lfix3
-  generations.
-
-The detailed inventory, usage guides, and recovery evidence live in `docs/`:
-
-- [Documentation index](docs/README.md)
-- [Illustrated usage guide](docs/USAGE.md)
-- [Detailed implementation notes](docs/IMPLEMENTATION_NOTES.md)
-- [Reverse-engineering notes](docs/REVERSE_ENGINEERING.md)
-- [Architecture](docs/REIMPLEMENTATION_ARCHITECTURE.md)
-- [Compatibility and test matrix](docs/REIMPLEMENTATION_TEST_MATRIX.md)
-- [Product feature-parity ledger](docs/FEATURE_PARITY_MATRIX.md)
-- [Portable release bundles](docs/PORTABLE_RELEASES.md)
-
-## What is not finished
-
-This is not yet a drop-in replacement for Lunar Magic. Important remaining areas include:
-
-- Complete rendering and editing behavior for every standard and custom object and sprite.
-- Full fidelity for all level modes, special layer behavior, animation rules, and custom resources.
-- Complete graphical workflows for every modeled ROM feature.
-- Broader ROM-revision and ecosystem compatibility, including more SA-1 and modified-ROM fixtures.
-- Exhaustive behavioral comparison against Lunar Magic 3.63 for all save and transfer operations.
-- Usability work expected from a mature editor: polished tools, keyboard workflows, diagnostics,
-  installers, signed releases, updates, and recovery of editor-local staged forms in addition to
-  the implemented committed-ROM crash snapshot.
-
-Do not infer feature parity from the number of implemented formats. A format is considered complete
-only when its decode, edit, save, reopen, undo/redo, GUI, and differential compatibility evidence
-all pass.
-
-### Future automation and AI tooling
-
-After the core editor and ROM formats are sufficiently complete, expose the reusable editing
-operations through an optional MCP server. The server should let local automation clients such as
-Codex, Claude, or Gemini inspect a project, construct and modify levels, build a ROM, launch an
-emulator test, and consume structured validation results.
-
-This interface must use the same validated project transactions as the GUI and CLI rather than
-editing ROM bytes directly. Planned validation includes parse/reopen checks, preserved-range and
-checksum checks, sprite/object boundary checks, emulator smoke tests, and deterministic snapshots.
-Complex and Kaizo-style level support must come from complete format and gameplay-semantics
-coverage; an AI-facing API is not a substitute for that compatibility work.
-
-## Typical editing workflow
-
-1. Make an immutable backup of the source ROM.
-2. Start `lm-native` and open a supported ROM.
-3. Inspect the detected game revision and mapper before editing.
-4. Navigate to a level or open the relevant focused workspace.
-5. Make a small edit and verify it in the native preview.
-6. Save to a new ROM path.
-7. Test the output in an emulator.
-8. Report reproducible differences with the source/output hashes and exact operation.
-
-The application uses revision-checked commands and undoable project transactions. Frontend widgets
-do not write ROM bytes directly.
-
-## Codebase tour
-
-The dependency direction is intentional:
-
-```text
-formats/codecs
-      ↓
-ROM project transactions
-      ↓
-toolkit-independent application commands
-      ↓
-native GUI and CLI
-```
-
-| Crate | Responsibility |
-| --- | --- |
-| `lm-rom` | ROM images, mapper addressing, headers, checksums, expansion, IPS |
-| `lm-codec` | LZ2, LZ3, and RLE codecs |
-| `lm-rats` | Validated RATS scanning, allocation, replacement, and reclamation |
-| `lm-level` | Levels, objects, sprites, exits, Map16, Layer 2/3, native level files |
-| `lm-graphics` | SNES tiles, palettes, ExAnimation, graphics import and conversion |
-| `lm-overworld` | Overworld layers, events, paths, messages, sprites, and metadata |
-| `lm-title` | Title-screen movement recordings and emulator-state extraction |
-| `lm-snes` | Typed 65C816 code construction for independently authored runtimes |
-| `lm-profile` | Revision-specific SMW layouts and recovered runtime descriptions |
-| `lm-project` | Atomic ROM operations, pointer updates, history, undo, and redo |
-| `lm-render` | Deterministic software rendering and PNG output |
-| `lm-oracle` | Lunar Magic fixture capture, normalization, replay, and comparison |
-| `lm-app` | GUI-neutral application state, commands, effects, and controllers |
-| `lm-native` | Cross-platform `egui`/`eframe` graphical frontend |
-| `lm-cli` | Headless format, rendering, ROM-editing, and oracle workflows |
-| `lm-package` | Deterministic create-new portable release archives and SHA-256 manifests |
-| `lm-update` | Bounded platform/version/archive update-manifest verification |
-| `lm-launcher` | Verified immutable-version launcher with rollback selection |
-
-### Where to start reading
-
-For a new contributor:
-
-1. Read [the architecture guide](docs/REIMPLEMENTATION_ARCHITECTURE.md).
-2. Read `crates/lm-app/src/lib.rs` to understand the command boundary.
-3. Follow one feature vertically:
-   - its data model in `lm-level`, `lm-graphics`, or `lm-overworld`;
-   - its transaction in `lm-project`;
-   - its controller/command in `lm-app`;
-   - its GUI in `lm-native` or command in `lm-cli`;
-   - its fixture and tests.
-4. Use [the reverse-engineering ledger](docs/REVERSE_ENGINEERING.md) for recovered addresses, layouts, and
-   confidence notes.
-5. Use [the compatibility test matrix](docs/REIMPLEMENTATION_TEST_MATRIX.md) to find gaps that still
-   need compatibility evidence.
-
-## Design rules
-
-### Preserve data the operation does not own
-
-Unknown bits, extension bytes, unrecognized records, and unrelated ROM ranges must survive a
-round trip. Models expose known semantics without normalizing opaque data away.
-
-### Validate before mutation
-
-Parsing, shape checks, mapping, allocation, and pointer validation happen before publication. A
-failed operation must leave both ROM bytes and history unchanged.
-
-### Keep the GUI thin
-
-The native frontend collects input and displays state. Editing semantics belong in reusable models,
-project transactions, and toolkit-independent controllers. GUI actions are bound to a document
-revision so stale views cannot overwrite newer edits.
-
-### Prefer semantic compatibility
-
-Lunar Magic may choose different free-space locations between runs. Compatibility tests compare the
-meaning of owned data, changed ranges, preserved ranges, checksums, and reopen behavior—not merely
-whether two complete ROM images are byte-for-byte identical.
-
-### No guessed compatibility
-
-Revision-specific addresses and behaviors belong in explicit profiles backed by decompilation,
-dynamic analysis, or reproducible fixtures. Unsupported layouts should fail clearly rather than be
-silently treated as a known revision.
-
-## Testing
-
-Run a focused crate while developing:
+Build a deterministic, SHA-256-verified portable release archive containing `lm-native`, `lm-cli`, `lm-libretro`, and `lm-launcher` (see [docs/PORTABLE_RELEASES.md](docs/PORTABLE_RELEASES.md)):
 
 ```sh
+cargo run -p lm-package -- --version 1.0.1 --output-dir dist
+```
+
+---
+
+<a id="architecture"></a>
+## 🧱 Architecture & Workspace
+
+The workspace enforces a strict one-way dependency boundary so GUI widgets never mutate ROM bytes directly — every edit flows through validated, revision-checked, undoable project transactions.
+
+```mermaid
+flowchart TB
+    subgraph UI["🖥️ Frontends & Execution"]
+        native["lm-native (egui / eframe GUI)"]
+        cli["lm-cli (Headless CLI)"]
+        libretro["lm-libretro (Isolated Emulator Process)"]
+        windows["lm-windows (Win32 Shell / Clipboard)"]
+    end
+
+    subgraph App["⚙️ Application Boundary"]
+        app["lm-app (Commands, Controllers, Crash Recovery)"]
+    end
+
+    subgraph Engine["🛡️ Transactional & Rendering Engine"]
+        project["lm-project (Atomic Commits, Undo/Redo, Pointers)"]
+        render["lm-render (Deterministic Software Renderer)"]
+        oracle["lm-oracle (Fixture Capture & Semantic Diff)"]
+    end
+
+    subgraph Models["🧩 SMW Domain Models"]
+        level["lm-level"]
+        gfx["lm-graphics"]
+        ow["lm-overworld"]
+        title["lm-title"]
+    end
+
+    subgraph Core["💾 Binary, Codecs & Hardware"]
+        rom["lm-rom"]
+        codec["lm-codec"]
+        rats["lm-rats"]
+        snes["lm-snes"]
+        profile["lm-profile"]
+    end
+
+    subgraph Dist["📦 Packaging & Updates"]
+        pkg["lm-package"]
+        upd["lm-update"]
+        launch["lm-launcher"]
+    end
+
+    native --> app
+    cli --> app
+    native -.-> libretro
+    native -.-> windows
+    app --> project
+    app --> render
+    cli --> oracle
+    project --> Models
+    render --> Models
+    Models --> Core
+    pkg -.-> native
+    launch -.-> upd
+```
+
+### 🗂️ Workspace Crates (20 Members)
+
+| Layer | Crate | Responsibility |
+| :--- | :--- | :--- |
+| **💾 Core & Hardware** | [`lm-rom`](crates/lm-rom) | ROM images, LoROM/FastROM/ExLoROM/SA-1 addressing, headers, checksums, expansion, IPS |
+| | [`lm-codec`](crates/lm-codec) | LZ2, recovered LZ3, terminated RLE, and native sized-RLE codecs |
+| | [`lm-rats`](crates/lm-rats) | Validated RATS scanning, allocation, replacement, and reclamation |
+| | [`lm-snes`](crates/lm-snes) | Typed 65C816 code assembly for independently authored SNES runtimes |
+| | [`lm-profile`](crates/lm-profile) | Revision-specific SMW layouts, Normal VRAM patch, and runtime installers |
+| **🧩 Domain Models** | [`lm-level`](crates/lm-level) | Levels, objects, sprites, exits, Map16, Layer 2/3, MWL, and native level files |
+| | [`lm-graphics`](crates/lm-graphics) | SNES 2bpp/3bpp/4bpp tiles, palettes, OKLab transforms, ExAnimation, GFX import |
+| | [`lm-overworld`](crates/lm-overworld) | Overworld layers, events, paths, warps, messages, level names, sprites, palettes |
+| | [`lm-title`](crates/lm-title) | Title-screen Layer 3, movement recordings, credits, and emulator-state extraction |
+| **🛡️ Engine & Oracle** | [`lm-project`](crates/lm-project) | Failure-atomic ROM transactions, pointer updates, history, undo, and redo |
+| | [`lm-render`](crates/lm-render) | Deterministic software SNES tile/sprite rendering and PNG output |
+| | [`lm-oracle`](crates/lm-oracle) | Lunar Magic 3.63 fixture capture, normalization, replay, and semantic comparison |
+| **⚙️ Application** | [`lm-app`](crates/lm-app) | GUI-neutral application state, revision-checked commands, controllers, crash recovery |
+| **🖥️ Frontends** | [`lm-native`](crates/lm-native) | Cross-platform `egui`/`eframe` graphical editor |
+| | [`lm-cli`](crates/lm-cli) | Headless format inspection, rendering, ROM-editing, and oracle CLI |
+| | [`lm-libretro`](crates/lm-libretro) | Isolated out-of-process libretro ABI host communicating via bounded binary IPC |
+| | [`lm-windows`](crates/lm-windows) | Isolated Windows shell, registry, and clipboard integration |
+| **📦 Distribution** | [`lm-package`](crates/lm-package) | Deterministic create-new portable release archives and SHA-256 manifests |
+| | [`lm-update`](crates/lm-update) | Bounded platform/version/archive update-manifest verification |
+| | [`lm-launcher`](crates/lm-launcher) | Verified immutable-version launcher with automatic rollback selection |
+
+<a id="design-principles"></a>
+### 🧭 Design Principles
+
+- **🔒 Safe Rust Core:** Editor, model, and transaction crates enforce `#![forbid(unsafe_code)]`. The minimal FFI boundaries (`lm-libretro` and `lm-windows`) are strictly isolated.
+- **🧱 Preserve Unowned Data:** Unknown bits, extension bytes, unrecognized records, and unrelated ROM ranges survive round-trips untouched.
+- **⚛️ Validate Before Mutation:** Parsing, allocation, pointer math, and checksum checks run before commit — a failure leaves ROM bytes and undo history completely unchanged.
+- **🪶 Thin GUI Boundary:** All editing semantics live in `lm-project` and `lm-app`; UI actions carry a document revision so stale views can never overwrite newer commits.
+- **🎯 Semantic Compatibility:** Differential checks compare owned semantics, changed/preserved ranges, checksums, and cold-reopen fidelity rather than brittle allocation addresses.
+
+---
+
+<a id="docs"></a>
+## 📚 Documentation Hub
+
+| Document | Description |
+| :--- | :--- |
+| 📖 [docs/README.md](docs/README.md) | Master documentation index & reading order |
+| 🎮 [docs/USAGE.md](docs/USAGE.md) | Illustrated editor guide, controls, and safe editing workflow |
+| ✅ [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) | Complete 65/65 product feature-parity ledger |
+| 🏗️ [docs/REIMPLEMENTATION_ARCHITECTURE.md](docs/REIMPLEMENTATION_ARCHITECTURE.md) | Layered system design, transactions, and controller contracts |
+| 🧪 [docs/REIMPLEMENTATION_TEST_MATRIX.md](docs/REIMPLEMENTATION_TEST_MATRIX.md) | Compatibility & differential verification matrix |
+| 🔬 [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) | Recovered SMW/Lunar Magic addresses, layouts, and confidence notes |
+| 📝 [docs/IMPLEMENTATION_NOTES.md](docs/IMPLEMENTATION_NOTES.md) | Detailed subsystem implementation logs |
+| 📦 [docs/PORTABLE_RELEASES.md](docs/PORTABLE_RELEASES.md) | Portable bundle layout, signing/hashing, and rollback launcher |
+
+---
+
+<a id="verification"></a>
+## 🧪 Testing & Verification
+
+### Running Focused & End-to-End Tests
+
+```sh
+# Focused crate tests
 cargo test -p lm-level
 cargo test -p lm-project
 cargo test -p lm-native
+
+# 12-subsystem headless SMW end-to-end editing + cold-reopen workflow
+cargo test -p lm-app --test smw_end_to_end_workflow
+
+# Full pre-push verification gate
+cargo fmt --all -- --check && \
+  cargo test --workspace --all-targets && \
+  cargo clippy --workspace --all-targets --all-features -- -D warnings && \
+  git diff --check
 ```
 
-Before committing:
+> [!NOTE]
+> ROM-backed integration tests look for a legally supplied `Super Mario World (USA).sfc` at the repository root with pristine SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`. Never commit ROM images, emulator save states containing copyrighted data, or proprietary Lunar Magic files.
 
-```sh
-cargo fmt --all -- --check
-cargo test --workspace --all-targets
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-git diff --check
-```
+<details>
+<summary><strong>📸 Advanced: Headless Visual-Smoke Framebuffer Captures</strong></summary>
 
-To capture the actual native framebuffer after startup without granting an external screen-recording
-tool access, enable the opt-in visual-smoke feature:
+Capture the live native GPU framebuffer directly after startup (no external screen-recording permissions required) with the opt-in `visual-smoke` feature:
 
 ```sh
 LM_NATIVE_SCREENSHOT_TO=/tmp/lm-native.png \
@@ -306,9 +322,7 @@ LM_NATIVE_SCREENSHOT_TO=/tmp/lm-native.png \
   --level 105 "Super Mario World (USA).sfc"
 ```
 
-To capture a later part of a level, offset the preview camera in level-major and perpendicular
-tiles. For a horizontal level, `MAJOR` moves right and `MINOR` moves down; vertical levels swap
-those screen axes:
+Offset the camera along the level's major axis (hexadecimal level numbers match Lunar Magic):
 
 ```sh
 LM_NATIVE_SCREENSHOT_TO=/tmp/lm-cookie-mountain.png \
@@ -317,15 +331,12 @@ LM_NATIVE_PREVIEW_CAMERA_MAJOR=15 \
   --level 001 "Super Mario World (USA).sfc"
 ```
 
-The process waits for the populated workspace to settle, captures its own main viewport, writes a
-PNG, and exits. This exercises real window creation, GPU painting, startup ROM loading, and native
-editor composition; it does not simulate pointer or keyboard interaction. Level numbers use Lunar
-Magic's hexadecimal notation, so `--level 102` opens level `$102`. Treat the output as a local
-diagnostic and never commit screenshots containing ROM-derived graphics.
+</details>
 
-For a resumable visual audit, render a level/style/screen-offset matrix into a hashed HTML contact
-sheet. Independent framebuffer captures can run concurrently, and macOS hosts losslessly
-recompress the otherwise intentionally uncompressed diagnostic PNGs:
+<details>
+<summary><strong>🔍 Advanced: Resumable HTML Render-Audit Contact Sheets</strong></summary>
+
+Render a concurrent level / screen-offset / style matrix into a hashed HTML gallery:
 
 ```sh
 LM_RENDER_AUDIT_JOBS=8 \
@@ -334,15 +345,14 @@ LM_RENDER_AUDIT_JOBS=8 \
 open /tmp/lm-render-audit/index.html
 ```
 
-The optional `LEVELS`, `SCREENS`, and `STYLES` arguments are comma-separated. `SCREENS` are
-hexadecimal major-axis screen offsets from each level's authenticated entrance, so `0,1,2` captures
-the entrance view and the next two screens. Use `game,editor` to review both pixel and editor
-presentation modes. Existing PNGs are retained on rerun while the ordered manifest and contact
-sheet are regenerated.
+Arguments `LEVELS`, `SCREENS`, and `STYLES` accept comma-separated lists (e.g., `0,1,2` and `game,editor`). Existing PNGs are reused on reruns while the manifest and gallery regenerate.
 
-Wine's window-capture APIs can return an all-black image on macOS. For Lunar Magic 3.63 raster
-comparisons, build the address-authenticated helper and read its live primary level-editor DIB
-instead:
+</details>
+
+<details>
+<summary><strong>🍷 Advanced: Live Lunar Magic 3.63 Wine DIB Reference Comparison</strong></summary>
+
+On macOS, Wine window-capture APIs can return black frames. For exact raster comparisons against Lunar Magic 3.63, build the address-authenticated 32-bit helper targeting `CreatePrimaryEditorRenderSurface` (`$0044DA20`):
 
 ```sh
 i686-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror \
@@ -352,13 +362,7 @@ wine /tmp/wine-level-dib-capture.exe \
   "Lunar Magic.exe" 'Z:\tmp\lunar-magic-level.bmp'
 ```
 
-The helper writes the exact top-down 32-bit BGRA surface created by
-`CreatePrimaryEditorRenderSurface` at Lunar Magic address `$0044DA20`; it validates dimensions and
-the live pointer before reading any pixels. The globals are specific to the authenticated 3.63
-binary and must be re-established in Ghidra before using the helper with another version.
-
-To switch through a list of levels automatically and publish the live DIB captures as a hashed
-gallery, keep Lunar Magic 3.63 open under Wine and run:
+To drive Lunar Magic 3.63 through a list of levels and publish side-by-side comparison cards next to a Rust render audit:
 
 ```sh
 tools/lunar-magic-reference-audit.sh \
@@ -369,62 +373,35 @@ tools/lunar-magic-reference-audit.sh \
 open /tmp/lm-live-reference/index.html
 ```
 
-The optional third argument is an existing Rust render-audit directory. When supplied, each gallery
-card places Lunar Magic's live editor DIB beside the matching Rust editor framebuffer. The script
-builds the 32-bit Wine helpers from the authenticated sources, drives Lunar Magic's Open Level
-command, retains resumable PNG captures, and writes an ordered manifest. Use
-`LM_WINE_EXECUTABLE` to select a differently named target process and `LM_MINGW_CC` to select the
-32-bit MinGW compiler.
+Use `LM_WINE_EXECUTABLE` and `LM_MINGW_CC` to override the target executable or compiler.
 
-Some integration tests use the legally supplied `Super Mario World (USA).sfc` fixture at the
-repository root. The expected pristine SHA-1 is:
+</details>
 
-```text
-6b47bb75d16514b6a476aa0c73a683a2a4c18765
-```
+<details>
+<summary><strong>🤖 Roadmap: Future Automation &amp; MCP Server Integration</strong></summary>
 
-Never commit ROMs, emulator states containing copyrighted data, or proprietary Lunar Magic files.
-Fixtures committed to the repository must contain only redistributable metadata, hashes, patches,
-observations, or independently authored data.
+Because every editor mutation already passes through validated, revision-checked `lm-app` commands and `lm-project` transactions, a planned optional **MCP server** will expose the exact same transactional pipeline to local AI and automation clients — enabling scripted level inspection, construction, ROM builds, emulator smoke runs, and structured validation without ever bypassing ROM safety guarantees.
 
-## Reverse-engineering workflow
+</details>
 
-Lunar Magic 3.63 is treated as a behavioral oracle, not as a source dependency:
+---
 
-1. Identify a behavior or format gap.
-2. Record static evidence in Ghidra and, where useful, observe the executable under Wine.
-3. Capture a minimal legal before/after fixture with exact hashes and operation arguments.
-4. Model the semantics in a format crate.
-5. Implement a failure-atomic project operation.
-6. expose it through `lm-app`, then the native GUI and/or CLI.
-7. reopen the result and compare semantic observations and preserved regions.
-8. document confidence and remaining unknowns.
+<a id="contributing"></a>
+## 🤝 Contributing
 
-Keep recovered facts and addresses in [the reverse-engineering ledger](docs/REVERSE_ENGINEERING.md). Keep
-implementation prose that would overwhelm this overview in
-[the detailed implementation notes](docs/IMPLEMENTATION_NOTES.md).
+New to the codebase? Start with [docs/REIMPLEMENTATION_ARCHITECTURE.md](docs/REIMPLEMENTATION_ARCHITECTURE.md), read [`crates/lm-app/src/lib.rs`](crates/lm-app/src/lib.rs) to see the command boundary, and trace a single feature vertically from format crate → `lm-project` transaction → `lm-app` controller → `lm-native` / `lm-cli`.
 
-## Contributing
+- Keep changes focused with tests at the lowest meaningful layer (format, transaction, controller, and GUI routing).
+- Use typed errors — never panic on malformed ROMs or external files.
+- Keep revision-specific SMW addresses strictly inside `lm-profile`.
+- Run `cargo fmt --all -- --check`, `cargo test --workspace --all-targets`, and strict Clippy before opening a PR.
+- When reporting a bug, include your platform, Rust version, source ROM revision/SHA-1, exact command or UI action, and any behavioral difference vs. Lunar Magic 3.63.
 
-- Keep changes focused and add tests at the lowest useful layer.
-- Use typed errors; do not panic on malformed external input.
-- Preserve opaque bytes unless the edit explicitly owns them.
-- Avoid embedding revision-specific addresses outside `lm-profile`.
-- Add controller tests for stale revisions, failure atomicity, undo/redo, and reopen behavior.
-- Add GUI tests for input-to-command routing where practical.
-- Run formatting, all workspace tests, and strict Clippy before pushing.
-- Update the compatibility matrix when evidence changes a feature's status.
+---
 
-When reporting a bug, include:
+<a id="license"></a>
+## 📄 License
 
-- platform and Rust version;
-- source ROM revision, mapper, header state, and cryptographic hash;
-- the exact command or GUI operation;
-- expected and actual behavior;
-- output/error text;
-- whether Lunar Magic 3.63 behaves differently on the same input.
+Dual-licensed under **[MIT](LICENSE-MIT)** or **[Apache-2.0](LICENSE-APACHE)** at your option.
 
-## License
-
-The workspace is dual-licensed under MIT or Apache-2.0. Nintendo assets, commercial ROMs, and Lunar
-Magic itself are not included or licensed by this repository.
+*Nintendo assets, commercial Super Mario World ROMs, and the original Lunar Magic software are neither included in nor licensed by this repository.*
