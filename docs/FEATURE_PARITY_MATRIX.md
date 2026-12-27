@@ -2478,3 +2478,16 @@ repairs checksums, rejects duplicate/corrupt installs, preserves copier bytes, a
 exact physical images through Undo/Redo. Focused profile tests pass 13/13, native compilation passes,
 and renderer parity remains 237/237. The row remains Partial pending a retained authentic Lunar
 Magic-created mapper-runtime output oracle; aggregate parity remains 61/65.
+
+End-to-end Overworld, Visual Editors & Runtime Completion update (2026-12-26): completed all 15/15
+Overworld options, Custom `$1C00` Overworld palettes (`.mw3`/`.tpl`/`.pal` import/export, theme
+presets, Special World toggle), Layer 2 Event Tile canvas editing, Layer 3 border cell editing,
+visual Title Screen (`GFX28–GFX2B`, guarded against uninitialized expanded-ROM headers) and Credits
+(`GFX2F`) Layer 3 tilemap editors, OKLab Shared/Overworld palette interpolation with Undo/Redo,
+live Boss Sequence & Overworld Messages / Level Names (`$005E4D08` ligatures) / Player Starts
+minimap / Secondary Exits / 60 fps Title Recording timeline editors, default expanded-ROM Map16
+allocation ranges, universal multi-editor crash-recovery composition, aggregate Map16/entrance RATS
+reclamation manifests, and Normal VRAM patch installation with its authenticated Map16 runtime
+prerequisite (`$06:F540` & `$0E:FD00`, including relocated auxiliary banks on expanded ROMs). Verified
+via headless 12-subsystem cold-reopen E2E test (`crates/lm-app/tests/smw_end_to_end_workflow.rs`)
+and live Snes9x emulator boot on a pristine SMW-US ROM.

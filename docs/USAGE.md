@@ -157,6 +157,40 @@ LM_RENDER_AUDIT_JOBS=8 \
 See the [compatibility and differential-test matrix](REIMPLEMENTATION_TEST_MATRIX.md) for the
 evidence required before a rendering or editing workflow is considered complete.
 
+## Overworld, Palette, Graphics, Title & Credits editors
+
+Beyond the main level editor, `lm-native` includes interactive native editors across the full SMW
+editing workflow:
+
+- **Playable Overworld Editor** (**Editors → Overworld**): Composed Layer 1 (16×16 structures &
+  paths), Layer 2 (8×8 terrain brush, fill, marquee, event tiles), Layer 3 border editor, all 7
+  submaps, live event-reveal simulation (`0..115`), Custom `$1C00` per-submap palettes with
+  `.mw3`/`.tpl`/`.pal` import/export and Special World palette toggle, and all 15 Overworld options.
+- **Standalone Overworld Sub-Editors**: Level Names (with SMW ligatures `$005E4D08` and 19-tile
+  live strip), Overworld Messages (8×18 SMW glyph grid), Boss Sequence Messages (8×24 castle text
+  editor), Player Starts (Mario/Luigi interactive submap minimap), Event Numbers, Event Reveals,
+  Special Events, Event Tilemaps, Path Links, and Warp Links.
+- **Map16, 8×8 Tile Graphics & Shared Palette Editors**: Interactive 16×16 Map16 quadrant &
+  Acts-Like editor (auto-seeding expanded ROM allocation ranges), 8×8 pixel painter (`GFX00`–`GFX33`
+  & ExGFX), and 256-color Shared/Custom Palette editors with 5-bit SNES RGB, BGR555, OKLab gradient
+  interpolation, and Undo/Redo.
+- **Title Screen & Credits Layer 3 Visual Editors + 60 fps Title Recording**: Live 2bpp visual
+  tilemap editors (`GFX28–GFX2B` for Title Screen, `GFX2F` overlay for Credits) with clickable 8×8
+  tile pickers, plus a decoded 60 fps SNES controller input timeline editor for Title Screen
+  recordings.
+- **Multi-Editor Auto-Recovery & Normal VRAM Patch**: Staged edits across multiple open editors
+  compose into crash-recovery snapshots automatically, and explicit Normal VRAM patch installation
+  installs the authenticated Map16 runtime prerequisite (`$06:F540` / `$0E:FD00`) atomically.
+
+### Headless End-to-End Verification
+
+With a local pristine SMW-US ROM (`SMW_ROM_PATH` or `Super Mario World (USA).sfc` at the workspace
+root), run the full 12-subsystem edit → commit → save → cold-reopen regression test:
+
+```sh
+cargo test -p lm-app --test smw_end_to_end_workflow -- --nocapture
+```
+
 ## Feature status
 
 The [feature-parity ledger](FEATURE_PARITY_MATRIX.md) distinguishes implemented models from complete

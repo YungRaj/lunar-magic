@@ -1047,10 +1047,12 @@ fn auto_screen_save_recomputes_visible_extent_while_disabled_mode_preserves_head
 }
 
 #[test]
-fn deferred_vram_option_rejects_unsafe_pristine_install_atomically() {
+fn deferred_vram_option_installs_map16_prerequisite_and_normal_vram_atomically() {
     let mut app = AppState::default();
-    app.load_rom(crate::test_support::pristine_smw_us_rom_bytes())
-        .unwrap();
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let rom_bytes = std::fs::read(root.join("Super Mario World (USA).sfc"))
+        .unwrap_or_else(|_| crate::test_support::pristine_smw_us_rom_bytes());
+    app.load_rom(rom_bytes).unwrap();
     app.dispatch(Command::SelectLevel(0x105)).unwrap();
     let snapshot = app.controller_snapshot().unwrap();
     let controller = LevelController::decode(
@@ -1062,14 +1064,27 @@ fn deferred_vram_option_rejects_unsafe_pristine_install_atomically() {
     assert!(!controller.is_modified());
 
     let level_save = prepare_commit(&controller, &snapshot).unwrap();
-    let error = crate::vram_patch_options_dialog::prepare_level_save_command(
+    let combined = crate::vram_patch_options_dialog::prepare_level_save_command(
         &snapshot,
         crate::vram_patch_options_dialog::VramPatchSelection::Normal,
         level_save,
     )
-    .unwrap_err();
-    assert!(error.contains("standalone runtime does not yet pass post-title gameplay"));
-    assert_eq!(app.controller_snapshot().unwrap(), snapshot);
+    .unwrap();
+    app.dispatch(combined).unwrap();
+    let reopened = lm_rom::RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
+    assert!(matches!(
+        lm_profile::detect_smw_us_v1_vram_patch(&reopened).unwrap(),
+        lm_profile::SmwUsV1VramPatchState::Installed {
+            version: 1,
+            generation: 0x0115,
+            requires_replacement: false,
+            ..
+        }
+    ));
+    assert_ne!(reopened.read(0x03_7540, 4).unwrap(), &[0xff; 4]);
+    assert_ne!(reopened.read(0x07_7d00, 4).unwrap(), &[0xff; 4]);
+    app.dispatch(Command::Undo).unwrap();
+    assert_eq!(app.controller_snapshot().unwrap().rom_bytes, snapshot.rom_bytes);
 }
 
 #[test]

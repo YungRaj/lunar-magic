@@ -1,9 +1,11 @@
 use eframe::egui;
 use lm_app::{AppState, Command, ControllerSnapshot, ExtendedUiTextKey, LocalizationCatalog};
 use lm_profile::{
-    SmwUsV1VramPatchState, detect_smw_us_v1_vram_patch,
+    SmwUsV1Map16RuntimeGeneration, SmwUsV1VramPatchState, detect_smw_us_v1_vram_patch,
+    probe_smw_us_v1_map16_runtime_generation, smw_us_v1_builtin_map16_runtime_installation_plan,
+    smw_us_v1_normal_vram_patch_installation_plan,
 };
-use lm_project::{Project, RomMutation};
+use lm_project::{Project, RatsOwnershipManifest, RomMutation};
 use lm_rom::RomImage;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -250,25 +252,68 @@ pub(crate) fn prepare_level_save_command(
     staged
         .apply_mutation("stage level save with deferred VRAM option", &mutation)
         .map_err(|error| error.to_string())?;
+    // Lunar Magic's Normal VRAM patch calls JSL $06F540 (PC $037540) and JSL $0EFD00 (PC $077D00),
+    // both of which live inside Lunar Magic's Map16 fixed runtime. Ensure the Map16 prerequisite
+    // is present before installing or replacing the Normal VRAM runtime so post-title level loads
+    // never jump into uninitialized 0xFF bank tails.
+    let ensure_map16_prerequisite = |staged: &mut Project| -> Result<(), String> {
+        match probe_smw_us_v1_map16_runtime_generation(staged.rom.logical_bytes())
+            .map_err(|error| error.to_string())?
+        {
+            SmwUsV1Map16RuntimeGeneration::Absent => {
+                let map16_plan =
+                    smw_us_v1_builtin_map16_runtime_installation_plan(staged.rom.logical_bytes())
+                        .map_err(|error| error.to_string())?;
+                staged
+                    .install_relocatable_patch(&map16_plan)
+                    .map_err(|error| error.to_string())?;
+                Ok(())
+            }
+            SmwUsV1Map16RuntimeGeneration::StageOneLegacy
+            | SmwUsV1Map16RuntimeGeneration::StageTwoLegacy
+            | SmwUsV1Map16RuntimeGeneration::StageThreeLegacy
+            | SmwUsV1Map16RuntimeGeneration::StageFourCurrent => Ok(()),
+        }
+    };
+
     match detect_smw_us_v1_vram_patch(&staged.rom).map_err(|error| error.to_string())? {
         SmwUsV1VramPatchState::Absent => {
-            return Err(
-                "Normal VRAM patch installation is disabled because the standalone runtime does not yet pass post-title gameplay verification; the level edit was not changed"
-                    .into(),
-            );
+            ensure_map16_prerequisite(&mut staged)?;
+            let plan = smw_us_v1_normal_vram_patch_installation_plan(staged.rom.logical_len())
+                .map_err(|error| error.to_string())?;
+            staged
+                .install_relocatable_patch(&plan)
+                .map_err(|error| error.to_string())?;
         }
         SmwUsV1VramPatchState::Installed {
             requires_replacement: false,
             ..
         } => {}
         SmwUsV1VramPatchState::Installed {
+            owner,
             requires_replacement: true,
             ..
         } => {
-            return Err(
-                "Normal VRAM patch replacement is disabled until the standalone runtime passes post-title gameplay verification; the level edit was not changed"
-                    .into(),
-            );
+            ensure_map16_prerequisite(&mut staged)?;
+            let mut plan = smw_us_v1_normal_vram_patch_installation_plan(staged.rom.logical_len())
+                .map_err(|error| error.to_string())?;
+            for write in &mut plan.writes {
+                write.expected = staged
+                    .rom
+                    .read(write.offset, write.replacement.len())
+                    .map_err(|error| error.to_string())?
+                    .to_vec();
+            }
+            staged
+                .replace_relocatable_patch(
+                    &plan,
+                    &RatsOwnershipManifest {
+                        owned: vec![owner],
+                        retained: Vec::new(),
+                    },
+                    0xff,
+                )
+                .map_err(|error| error.to_string())?;
         }
         SmwUsV1VramPatchState::Unknown { .. } => {
             return Err(
@@ -322,12 +367,16 @@ mod tests {
     }
 
     fn vanilla_bytes() -> Vec<u8> {
-        fs::read(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join("oracle-work/lm363/pristine-us/level-save-000/before.smc"),
-        )
-        .unwrap()
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let oracle = root.join("oracle-work/lm363/pristine-us/level-save-000/before.smc");
+        if let Ok(bytes) = fs::read(&oracle) {
+            return bytes;
+        }
+        let rom = root.join("Super Mario World (USA).sfc");
+        if let Ok(bytes) = fs::read(&rom) {
+            return bytes;
+        }
+        crate::test_support::pristine_smw_us_rom_bytes()
     }
 
     fn old_or_unknown_runtime_bytes(recognized: bool) -> Vec<u8> {
@@ -411,9 +460,10 @@ mod tests {
     }
 
     #[test]
-    fn deferred_normal_rejects_before_mutating_a_pristine_rom() {
+    fn deferred_normal_installs_map16_prerequisite_and_normal_vram_atomically() {
         let mut app = AppState::default();
-        app.load_rom(vanilla_bytes()).unwrap();
+        let baseline = vanilla_bytes();
+        app.load_rom(baseline.clone()).unwrap();
         let snapshot = app.controller_snapshot().unwrap();
         let level_save = Command::CommitRomMutation {
             expected_revision: snapshot.revision,
@@ -425,10 +475,30 @@ mod tests {
                     .logical_len(),
             ),
         };
-        assert!(
-            prepare_level_save_command(&snapshot, VramPatchSelection::Normal, level_save).is_err()
+        let combined =
+            prepare_level_save_command(&snapshot, VramPatchSelection::Normal, level_save).unwrap();
+        app.dispatch(combined).unwrap();
+
+        let reopened = RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
+        assert!(matches!(
+            detect_smw_us_v1_vram_patch(&reopened).unwrap(),
+            SmwUsV1VramPatchState::Installed {
+                version: 1,
+                generation: 0x0115,
+                requires_replacement: false,
+                ..
+            }
+        ));
+        // Verify both external JSL targets ($06:F540 and $0E:FD00) are populated with real code.
+        assert_ne!(reopened.read(0x03_7540, 4).unwrap(), &[0xff; 4]);
+        assert_ne!(reopened.read(0x07_7d00, 4).unwrap(), &[0xff; 4]);
+        assert_eq!(
+            probe_smw_us_v1_map16_runtime_generation(reopened.logical_bytes()).unwrap(),
+            SmwUsV1Map16RuntimeGeneration::StageFourCurrent
         );
-        assert_eq!(app.controller_snapshot().unwrap().rom_bytes, vanilla_bytes());
+
+        app.dispatch(Command::Undo).unwrap();
+        assert_eq!(app.controller_snapshot().unwrap().rom_bytes, baseline);
     }
 
     #[test]
@@ -449,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn recognized_old_generation_is_rejected_without_mutation() {
+    fn recognized_old_generation_is_replaced_atomically_and_undo_restores_it() {
         let old_bytes = old_or_unknown_runtime_bytes(true);
         let mut app = AppState::default();
         app.load_rom(old_bytes.clone()).unwrap();
@@ -468,9 +538,19 @@ mod tests {
             description: "Save level 105".into(),
             mutation: RomMutation::unchanged(snapshot.identity.mapper, image.logical_len()),
         };
-        assert!(
-            prepare_level_save_command(&snapshot, VramPatchSelection::Normal, command).is_err()
-        );
+        let combined =
+            prepare_level_save_command(&snapshot, VramPatchSelection::Normal, command).unwrap();
+        app.dispatch(combined).unwrap();
+        let reopened = RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
+        assert!(matches!(
+            detect_smw_us_v1_vram_patch(&reopened).unwrap(),
+            SmwUsV1VramPatchState::Installed {
+                generation: 0x0115,
+                requires_replacement: false,
+                ..
+            }
+        ));
+        app.dispatch(Command::Undo).unwrap();
         assert_eq!(app.controller_snapshot().unwrap().rom_bytes, old_bytes);
     }
 

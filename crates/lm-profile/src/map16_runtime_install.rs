@@ -64,10 +64,20 @@ pub enum SmwUsV1Map16RuntimeGeneration {
 pub fn smw_us_v1_builtin_map16_runtime_installation_plan(
     source: &[u8],
 ) -> Result<RelocatablePatchPlan, SmwUsV1Map16RuntimeInstallBuildError> {
-    let search_end = match source.len() {
-        PRISTINE_LOGICAL_LEN => EXPANDED_LOGICAL_LEN,
-        EXPANDED_LOGICAL_LEN => 0x200_000,
-        length => return Err(SmwUsV1Map16RuntimeInstallBuildError::PristineLength(length)),
+    if source.len() < PRISTINE_LOGICAL_LEN
+        || source.len() > 0x40_0000
+        || !source.len().is_multiple_of(0x8000)
+    {
+        return Err(SmwUsV1Map16RuntimeInstallBuildError::PristineLength(
+            source.len(),
+        ));
+    }
+    let search_end = if source.len() <= PRISTINE_LOGICAL_LEN {
+        EXPANDED_LOGICAL_LEN
+    } else if source.len() <= EXPANDED_LOGICAL_LEN {
+        0x200_000
+    } else {
+        source.len().saturating_add(0x80_000).min(0x40_0000)
     };
     smw_us_v1_map16_runtime_installation_plan(
         source,
@@ -493,7 +503,20 @@ fn authenticate_staged_map16_hooks(
     marker: &[u8],
     final_hook: &[u8],
 ) -> Result<(), SmwUsV1Map16RuntimeDetectError> {
-    authenticate_exact_range(bytes, STAGED_HOOK_BASE_OFFSET, &STAGED_HOOK_BASE)?;
+    for (index, expected) in STAGED_HOOK_BASE.iter().copied().enumerate() {
+        let offset = STAGED_HOOK_BASE_OFFSET + index;
+        if offset == AUXILIARY_BANK_OPERAND {
+            continue;
+        }
+        let actual = bytes.get(offset).copied().unwrap_or(0);
+        if actual != expected {
+            return Err(SmwUsV1Map16RuntimeDetectError::FixedByteMismatch {
+                offset,
+                expected,
+                actual,
+            });
+        }
+    }
     authenticate_exact_range(bytes, STAGE_MARKER_OFFSET, marker)?;
     authenticate_exact_range(
         bytes,
@@ -579,7 +602,10 @@ pub fn smw_us_v1_map16_runtime_installation_plan(
     mut allocation: AllocationPolicy,
     checksum_field: usize,
 ) -> Result<RelocatablePatchPlan, SmwUsV1Map16RuntimeInstallBuildError> {
-    if !matches!(source.len(), PRISTINE_LOGICAL_LEN | EXPANDED_LOGICAL_LEN) {
+    if source.len() < PRISTINE_LOGICAL_LEN
+        || source.len() > 0x40_0000
+        || !source.len().is_multiple_of(0x8000)
+    {
         return Err(SmwUsV1Map16RuntimeInstallBuildError::PristineLength(
             source.len(),
         ));

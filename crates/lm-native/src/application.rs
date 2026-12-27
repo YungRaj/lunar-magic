@@ -2359,9 +2359,233 @@ impl eframe::App for NativeApplication {
                         .map_err(|error| error.to_string());
                 }
                 if staged_editors > 1 {
-                    return Err(
-                        "cannot compose simultaneous staged level, level-assets, expanded settings, legacy graphics bypass, title recording, shared palette, overworld/boss messages, secondary exits, overworld level names/player starts/settings/special events/event numbers/event reveals/event tilemaps/metadata/path/warp links, graphics, ExAnimation, title/credits tilemap, palette, Map16, or overworld recovery yet".into(),
-                    );
+                    let mut staged = self
+                        .app
+                        .project()
+                        .ok_or("open a supported ROM first")?
+                        .clone();
+                    let mut level = self.app.current_level();
+                    if level_recovery_revision.is_some()
+                        && let Some((level_mutation, staged_level)) =
+                            self.vanilla_level_editor.staged_recovery_mutation(&self.app)?
+                    {
+                        staged
+                            .apply_mutation("Stage level recovery", &level_mutation)
+                            .map_err(|error| error.to_string())?;
+                        level = Some(staged_level);
+                    }
+                    if level_assets_recovery_revision.is_some()
+                        && let Some((assets_mutation, assets_level, level_streams_modified)) =
+                            self.rom_level_assets_editor
+                                .staged_recovery_mutation(&self.app)?
+                    {
+                        if level_recovery_revision.is_some() && level_streams_modified {
+                            return Err(
+                                "both staged level editors changed Layer 1, Layer 2, or sprites"
+                                    .into(),
+                            );
+                        }
+                        staged
+                            .apply_mutation("Stage level-assets recovery", &assets_mutation)
+                            .map_err(|error| error.to_string())?;
+                        level = Some(assets_level);
+                    }
+                    if overworld_recovery_revision.is_some() {
+                        let (terrain, paths) = self
+                            .rom_overworld_editor
+                            .staged_main_terrain_and_paths(&self.app)?;
+                        if let Some(mutation) = terrain.as_ref() {
+                            staged
+                                .apply_mutation("Stage overworld terrain recovery", mutation)
+                                .map_err(|error| error.to_string())?;
+                        }
+                        if let Some(links) = paths {
+                            lm_app::AppState::apply_overworld_recovery_edits_to_project(
+                                &mut staged,
+                                lm_app::OverworldRecoveryEdits {
+                                    paths: Some(links),
+                                    ..lm_app::OverworldRecoveryEdits::default()
+                                },
+                            )
+                            .map_err(|error| error.to_string())?;
+                        }
+                    }
+                    if staged_overworld_family > 0 {
+                        let edits = lm_app::OverworldRecoveryEdits {
+                            paths: if path_link_recovery_revision.is_some() {
+                                self.rom_overworld_path_link_editor
+                                    .staged_recovery_table(&self.app)?
+                            } else {
+                                None
+                            },
+                            warps: if warp_link_recovery_revision.is_some() {
+                                self.rom_overworld_warp_link_editor
+                                    .staged_recovery_table(&self.app)?
+                            } else {
+                                None
+                            },
+                            event_numbers: if event_number_recovery_revision.is_some() {
+                                self.rom_overworld_event_number_editor
+                                    .staged_recovery_map(&self.app)?
+                            } else {
+                                None
+                            },
+                            event_reveals: if event_reveal_recovery_revision.is_some() {
+                                self.rom_overworld_event_reveal_editor
+                                    .staged_recovery_table(&self.app)?
+                            } else {
+                                None
+                            },
+                            special_events: if special_event_recovery_revision.is_some() {
+                                self.rom_overworld_special_event_editor
+                                    .staged_recovery_table(&self.app)?
+                            } else {
+                                None
+                            },
+                            event_tilemaps: if event_tilemap_recovery_revision.is_some() {
+                                self.rom_overworld_event_tilemap_editor
+                                    .staged_recovery_buffers(&self.app)?
+                            } else {
+                                None
+                            },
+                            level_names: if level_name_recovery_revision.is_some() {
+                                self.rom_overworld_level_name_editor
+                                    .staged_recovery_table(&self.app)?
+                            } else {
+                                None
+                            },
+                            player_starts: if player_start_recovery_revision.is_some() {
+                                self.rom_overworld_player_start_editor
+                                    .staged_recovery_starts(&self.app)?
+                            } else {
+                                None
+                            },
+                            settings: if overworld_settings_recovery_revision.is_some() {
+                                self.rom_overworld_settings_editor
+                                    .staged_recovery_settings(&self.app)?
+                            } else {
+                                None
+                            },
+                            messages: if overworld_message_recovery_revision.is_some() {
+                                self.rom_overworld_message_editor
+                                    .staged_recovery_messages(&self.app)?
+                            } else {
+                                None
+                            },
+                            boss_sequence: if boss_sequence_recovery_revision.is_some() {
+                                self.rom_boss_sequence_editor
+                                    .staged_recovery_table(&self.app)?
+                            } else {
+                                None
+                            },
+                        };
+                        lm_app::AppState::apply_overworld_recovery_edits_to_project(
+                            &mut staged,
+                            edits,
+                        )
+                        .map_err(|error| error.to_string())?;
+                    }
+                    if palette_recovery_revision.is_some() {
+                        self.rom_palette_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if shared_palette_recovery_revision.is_some() {
+                        self.rom_shared_palette_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if map16_recovery_revision.is_some() {
+                        self.rom_map16_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if secondary_exit_recovery_revision.is_some() {
+                        self.rom_secondary_exit_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if metadata_recovery_revision.is_some() {
+                        self.rom_lunar_magic_metadata_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if title_recording_recovery_revision.is_some() {
+                        self.rom_title_recording_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if title_tilemap_recovery_revision.is_some() {
+                        self.rom_title_tilemap_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if credits_tilemap_recovery_revision.is_some() {
+                        self.rom_credits_tilemap_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?;
+                    }
+                    if graphics_recovery_revision.is_some() {
+                        if let Some(gfx_level) = self
+                            .rom_graphics_editor
+                            .stage_recovery_on_project(&self.app, &mut staged)?
+                        {
+                            level = Some(gfx_level);
+                        }
+                    }
+                    if exanimation_recovery_revision.is_some() {
+                        level = Some(
+                            self.rom_exanimation_editor
+                                .stage_recovery_on_project(&self.app, &mut staged)?,
+                        );
+                    }
+                    if expanded_settings_recovery_revision.is_some() {
+                        level = Some(
+                            self.rom_expanded_settings_editor
+                                .stage_recovery_on_project(&self.app, &mut staged)?,
+                        );
+                    }
+                    let staged_mapper = lm_rom::detect_identity(&staged.rom)
+                        .map(|identity| identity.mapper)
+                        .unwrap_or(lm_rom::Mapper::LoRom);
+                    if legacy_fg_bg_recovery_revision.is_some()
+                        && let Some(snapshot) = self
+                            .rom_legacy_fg_bg_bypass_editor
+                            .staged_recovery_snapshot(&self.app)?
+                    {
+                        let bypass_rom = lm_rom::RomImage::from_bytes(snapshot.current_rom)
+                            .map_err(|error| error.to_string())?;
+                        let mutation = lm_project::RomMutation::between(
+                            staged_mapper,
+                            self.app
+                                .project()
+                                .ok_or("open a supported ROM first")?
+                                .rom
+                                .logical_bytes(),
+                            bypass_rom.logical_bytes(),
+                        )
+                        .map_err(|error| error.to_string())?;
+                        staged
+                            .apply_mutation("Stage legacy FG/BG bypass recovery", &mutation)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    if legacy_sprite_recovery_revision.is_some()
+                        && let Some(snapshot) = self
+                            .rom_legacy_sprite_bypass_editor
+                            .staged_recovery_snapshot(&self.app)?
+                    {
+                        let bypass_rom = lm_rom::RomImage::from_bytes(snapshot.current_rom)
+                            .map_err(|error| error.to_string())?;
+                        let mutation = lm_project::RomMutation::between(
+                            staged_mapper,
+                            self.app
+                                .project()
+                                .ok_or("open a supported ROM first")?
+                                .rom
+                                .logical_bytes(),
+                            bypass_rom.logical_bytes(),
+                        )
+                        .map_err(|error| error.to_string())?;
+                        staged
+                            .apply_mutation("Stage legacy sprite bypass recovery", &mutation)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    return self
+                        .app
+                        .recovery_snapshot_with_current_rom(staged.save_snapshot(), level)
+                        .map_err(|error| error.to_string());
                 }
                 if palette_recovery_revision.is_some() {
                     self.rom_palette_editor.staged_recovery_snapshot(&self.app)

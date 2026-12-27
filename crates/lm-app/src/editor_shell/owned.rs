@@ -5,10 +5,14 @@ use crate::{
     exanimation_edit_script, graphics_edit_script, level_edit_script, map16_edit_script,
     overworld_edit_script, palette_edit_script, shell_command,
 };
-use lm_app::{AppState, Map16ControllerEdit, NativeLevelEdit, RevisionProfileControllers};
+use lm_app::{
+    AppState, EditorMode, Map16ControllerEdit, NativeLevelEdit, RevisionProfileControllers,
+    VanillaEntranceController, VanillaEntranceEdit,
+};
 use lm_project::{
     CompleteOverworldSaveOptions, ExAnimationSaveOptions, GraphicsSaveOptions, LevelSaveOptions,
-    Map16SetSaveOptions, PaletteSaveOptions, RatsOwnershipManifest, RatsOwnershipManifestFile,
+    Map16SetSaveOptions, PaletteSaveOptions, Project, RatsOwnershipManifest,
+    RatsOwnershipManifestFile, RomMutation,
 };
 use lm_rom::RomImage;
 use std::ops::Range;
@@ -30,19 +34,11 @@ pub(crate) fn execute_owned_editor_script(
     match editor {
         shell_command::ScriptEditor::NativeAssets => {
             let loaded = crate::native_assets_edit_loader::load(path)?;
-            if !loaded.map16_edits.is_empty() {
-                return Err(
-                    "aggregate Map16 edits do not yet support reclamation manifests".into(),
-                );
-            }
-            if !loaded.entrance_edits.is_empty() {
-                return Err(
-                    "aggregate entrance edits do not yet support reclamation manifests".into(),
-                );
-            }
             commit_native_assets(
                 app,
                 &loaded.edits,
+                &loaded.map16_edits,
+                &loaded.entrance_edits,
                 loaded.palette_ownership,
                 search,
                 &ownership,
@@ -105,33 +101,109 @@ pub(crate) fn execute_owned_editor_script(
 fn commit_native_assets(
     app: &mut AppState,
     edits: &[lm_app::NativeLevelAssetsControllerEdit],
+    map16_edits: &[Map16ControllerEdit],
+    entrance_edits: &[VanillaEntranceEdit],
     palette_ownership: Option<lm_graphics::PaletteOwnership>,
     search: Range<usize>,
     manifest: &RatsOwnershipManifest,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if edits.is_empty() {
+    if edits.is_empty() && map16_edits.is_empty() && entrance_edits.is_empty() {
         return Err("native-assets edit specification contains no domains".into());
     }
     let profiled = app.profiled_controller_snapshot()?;
-    let image = RomImage::from_bytes(profiled.snapshot.rom_bytes.clone())?;
-    let (_, options) = profiled.profile.native_level_assets_save_plan_for_rom(
-        search,
-        &image,
-        profiled.snapshot.identity.internal_header_offset,
+    let original = RomImage::from_bytes(profiled.snapshot.rom_bytes.clone())?;
+    let original_logical = original.logical_bytes().to_vec();
+    let mapper = profiled.snapshot.identity.mapper;
+    let mut staged = Project::new(original);
+
+    if !edits.is_empty() {
+        let (_, options) = profiled.profile.native_level_assets_save_plan_for_rom(
+            search.clone(),
+            &staged.rom,
+            profiled.snapshot.identity.internal_header_offset,
+        )?;
+        let ownership = palette_ownership.unwrap_or_else(|| {
+            lm_graphics::PaletteOwnership::editable(profiled.profile.palette.colors_per_palette)
+        });
+        let mut controller = profiled
+            .profile
+            .decode_native_level_assets(&profiled.snapshot, ownership)?;
+        controller.apply_edits(edits)?;
+        let prepared = controller.prepare_commit_with_reclamation(
+            "Apply owned native aggregate level-assets edit",
+            &options,
+            manifest,
+        )?;
+        if map16_edits.is_empty() && entrance_edits.is_empty() {
+            app.dispatch(prepared.into_command())?;
+            return Ok(());
+        }
+        staged.apply_mutation("Stage owned aggregate level assets", &prepared.mutation)?;
+    }
+
+    if !map16_edits.is_empty() {
+        let mut map16_snapshot = profiled.snapshot.clone();
+        map16_snapshot.mode = EditorMode::Map16;
+        map16_snapshot.rom_bytes = staged.save_snapshot();
+        let staged_image = RomImage::from_bytes(map16_snapshot.rom_bytes.clone())?;
+        let policy = profiled.profile.allocation_policy_for_rom(
+            search,
+            &staged_image,
+            map16_snapshot.identity.internal_header_offset,
+        )?;
+        let mut map16 = profiled.profile.decode_map16(&map16_snapshot)?;
+        map16.apply_edits(map16_edits)?;
+        let map16_options = Map16SetSaveOptions {
+            graphics_allocation: policy.clone(),
+            acts_like_allocation: policy,
+            previous_graphics: Vec::new(),
+            previous_acts_like: Vec::new(),
+            reuse_identical: true,
+            erase_fill: 0xff,
+        };
+        let map16_prepared = map16.prepare_commit_with_reclamation(
+            "Stage owned aggregate Map16 definitions",
+            &map16_options,
+            manifest,
+        )?;
+        staged.apply_mutation(
+            "Stage owned aggregate Map16 definitions",
+            &map16_prepared.mutation,
+        )?;
+    }
+
+    if !entrance_edits.is_empty() {
+        let mut entrance_snapshot = profiled.snapshot.clone();
+        entrance_snapshot.rom_bytes = staged.save_snapshot();
+        let mut layout = lm_profile::smw_us_v1_vanilla_entrance_layout();
+        layout.mapper = mapper;
+        let mut entrances = if entrance_edits
+            .iter()
+            .any(|edit| matches!(edit, VanillaEntranceEdit::SetMidway(_)))
+        {
+            VanillaEntranceController::decode_with_midway(
+                &entrance_snapshot,
+                layout,
+                lm_profile::smw_us_v1_separate_midway_locator(),
+            )?
+        } else {
+            VanillaEntranceController::decode(&entrance_snapshot, layout)?
+        };
+        entrances.apply_edits(entrance_edits)?;
+        let entrance_prepared = entrances.prepare_commit("Stage owned aggregate entrances")?;
+        staged.apply_mutation("Stage owned aggregate entrances", &entrance_prepared.mutation)?;
+    }
+
+    let combined = RomMutation::between(mapper, &original_logical, staged.rom.logical_bytes())?;
+    app.dispatch(
+        lm_app::PreparedRomCommit {
+            expected_revision: profiled.snapshot.revision,
+            description: "Apply owned native aggregate level-assets, Map16, and entrance edit"
+                .into(),
+            mutation: combined,
+        }
+        .into_command(),
     )?;
-    let ownership = palette_ownership.unwrap_or_else(|| {
-        lm_graphics::PaletteOwnership::editable(profiled.profile.palette.colors_per_palette)
-    });
-    let mut controller = profiled
-        .profile
-        .decode_native_level_assets(&profiled.snapshot, ownership)?;
-    controller.apply_edits(edits)?;
-    let prepared = controller.prepare_commit_with_reclamation(
-        "Apply owned native aggregate level-assets edit",
-        &options,
-        manifest,
-    )?;
-    app.dispatch(prepared.into_command())?;
     Ok(())
 }
 

@@ -2,6 +2,21 @@ use super::{AppState, Controller, PendingClose, RomMap16Editor, Workspace, egui}
 use lm_app::{ExtendedUiTextKey, LocalizationCatalog, RevisionProfileControllers, UiTextKey};
 use lm_rom::RomImage;
 
+pub(super) fn default_map16_search_range(
+    mapper: lm_rom::Mapper,
+    logical_len: usize,
+) -> (String, String) {
+    if mapper == lm_rom::Mapper::ExLoRom && logical_len > 0x48_0000 {
+        ("480000".into(), format!("{logical_len:X}"))
+    } else if logical_len == 0x80_000 {
+        ("80000".into(), "100000".into())
+    } else if logical_len > 0x80_000 {
+        ("80000".into(), format!("{logical_len:X}"))
+    } else {
+        (String::new(), String::new())
+    }
+}
+
 impl RomMap16Editor {
     pub(crate) fn is_open(&self) -> bool {
         self.workspace.is_some()
@@ -14,18 +29,17 @@ impl RomMap16Editor {
         match decode(app) {
             Ok(workspace) => {
                 let logical_len = workspace.image.logical_len();
+                let mapper = lm_rom::detect_identity(&workspace.image)
+                    .map(|identity| identity.mapper)
+                    .unwrap_or(lm_rom::Mapper::LoRom);
                 let document_path = app.document_path.clone();
                 self.workspace = Some(workspace);
                 self.page = 0;
                 self.tile = 0;
                 self.rectangle_drag_anchor = None;
-                if logical_len == 0x80_000 {
-                    self.search_start = "80000".into();
-                    self.search_end = "100000".into();
-                } else {
-                    self.search_start.clear();
-                    self.search_end.clear();
-                }
+                let (search_start, search_end) = default_map16_search_range(mapper, logical_len);
+                self.search_start = search_start;
+                self.search_end = search_end;
                 self.preview_level = "105".into();
                 self.preview_tileset = 0;
                 self.preview_palette = 0;

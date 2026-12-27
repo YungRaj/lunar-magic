@@ -1106,3 +1106,22 @@ fn rendered_page_marquee_matches_original_source_pixel_phase_at_every_zoom() {
         }));
     }
 }
+
+#[test]
+fn default_search_range_populates_for_expanded_and_exlorom_images() {
+    let cases = [
+        (lm_rom::Mapper::LoRom, 0x80_000, ("80000", "100000")),
+        (lm_rom::Mapper::LoRom, 0x10_0000, ("80000", "100000")),
+        (lm_rom::Mapper::LoRom, 0x20_0000, ("80000", "200000")),
+        (lm_rom::Mapper::ExLoRom, 0x60_0000, ("480000", "600000")),
+        (lm_rom::Mapper::LoRom, 0x40_000, ("", "")),
+    ];
+    for (mapper, len, expected) in cases {
+        let actual = super::lifecycle::default_map16_search_range(mapper, len);
+        assert_eq!(
+            (actual.0.as_str(), actual.1.as_str()),
+            expected,
+            "mismatch for {mapper:?} len={len:#x}"
+        );
+    }
+}

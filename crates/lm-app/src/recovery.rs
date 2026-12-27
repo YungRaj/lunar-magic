@@ -25,6 +25,51 @@ pub struct OverworldRecoveryEdits<'a> {
 }
 
 impl AppState {
+    /// Applies any subset of staged native overworld sub-editor edits directly onto `staged`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any staged edit fails validation or persistence against `staged`.
+    pub fn apply_overworld_recovery_edits_to_project(
+        staged: &mut lm_project::Project,
+        edits: OverworldRecoveryEdits<'_>,
+    ) -> Result<(), AppError> {
+        if let Some(value) = edits.paths {
+            crate::overworld_path_link_state::replace_native_path_links_in_project(staged, value)?;
+        }
+        if let Some(value) = edits.warps {
+            crate::overworld_warp_link_state::replace_native_warp_links_in_project(staged, value)?;
+        }
+        if let Some(value) = edits.event_numbers {
+            crate::save_native_overworld_event_number_map_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.event_reveals {
+            crate::save_native_overworld_event_reveals_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.special_events {
+            crate::save_native_special_event_reveals_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.event_tilemaps {
+            crate::save_native_overworld_event_tilemaps_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.level_names {
+            crate::save_native_overworld_level_names_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.player_starts {
+            crate::save_native_overworld_player_starts_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.settings {
+            crate::save_native_overworld_settings_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.messages {
+            crate::save_native_overworld_messages_to_project(staged, value)?;
+        }
+        if let Some(value) = edits.boss_sequence {
+            crate::save_native_boss_sequence_to_project(staged, value)?;
+        }
+        Ok(())
+    }
+
     pub fn recovery_snapshot_with_overworld_edits(
         &self,
         edits: OverworldRecoveryEdits<'_>,
@@ -50,45 +95,7 @@ impl AppState {
         }
         let project = self.project.as_ref().ok_or(AppError::NoProject)?;
         let mut staged = project.clone();
-        if let Some(value) = edits.paths {
-            crate::overworld_path_link_state::replace_native_path_links_in_project(
-                &mut staged,
-                value,
-            )?;
-        }
-        if let Some(value) = edits.warps {
-            crate::overworld_warp_link_state::replace_native_warp_links_in_project(
-                &mut staged,
-                value,
-            )?;
-        }
-        if let Some(value) = edits.event_numbers {
-            crate::save_native_overworld_event_number_map_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.event_reveals {
-            crate::save_native_overworld_event_reveals_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.special_events {
-            crate::save_native_special_event_reveals_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.event_tilemaps {
-            crate::save_native_overworld_event_tilemaps_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.level_names {
-            crate::save_native_overworld_level_names_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.player_starts {
-            crate::save_native_overworld_player_starts_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.settings {
-            crate::save_native_overworld_settings_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.messages {
-            crate::save_native_overworld_messages_to_project(&mut staged, value)?;
-        }
-        if let Some(value) = edits.boss_sequence {
-            crate::save_native_boss_sequence_to_project(&mut staged, value)?;
-        }
+        Self::apply_overworld_recovery_edits_to_project(&mut staged, edits)?;
         self.recovery_snapshot_with_current_rom(staged.save_snapshot(), level)
     }
 
