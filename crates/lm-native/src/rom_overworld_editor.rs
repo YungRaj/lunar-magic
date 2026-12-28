@@ -827,11 +827,7 @@ impl RomOverworldEditor {
         let Some(workspace) = self.main_layer2_workspace.as_mut() else {
             return;
         };
-        let Ok(sample_tile) = workspace
-            .controller
-            .layer()
-            .tile(sample.0, sample.1)
-        else {
+        let Ok(sample_tile) = workspace.controller.layer().tile(sample.0, sample.1) else {
             return;
         };
         push_main_undo(workspace);

@@ -1071,7 +1071,8 @@ fn deferred_vram_option_installs_map16_prerequisite_and_normal_vram_atomically()
     )
     .unwrap();
     app.dispatch(combined).unwrap();
-    let reopened = lm_rom::RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
+    let reopened =
+        lm_rom::RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
     assert!(matches!(
         lm_profile::detect_smw_us_v1_vram_patch(&reopened).unwrap(),
         lm_profile::SmwUsV1VramPatchState::Installed {
@@ -1084,7 +1085,10 @@ fn deferred_vram_option_installs_map16_prerequisite_and_normal_vram_atomically()
     assert_ne!(reopened.read(0x03_7540, 4).unwrap(), &[0xff; 4]);
     assert_ne!(reopened.read(0x07_7d00, 4).unwrap(), &[0xff; 4]);
     app.dispatch(Command::Undo).unwrap();
-    assert_eq!(app.controller_snapshot().unwrap().rom_bytes, snapshot.rom_bytes);
+    assert_eq!(
+        app.controller_snapshot().unwrap().rom_bytes,
+        snapshot.rom_bytes
+    );
 }
 
 #[test]

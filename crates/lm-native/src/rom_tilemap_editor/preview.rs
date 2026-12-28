@@ -54,8 +54,8 @@ impl TilemapPreviewAssets {
         }
 
         for (slot, file) in slots.into_iter().enumerate() {
-            let bytes = load_layer3_graphics_bytes(project, graphics_layout, mapper, file)
-                .or_else(|| {
+            let bytes =
+                load_layer3_graphics_bytes(project, graphics_layout, mapper, file).or_else(|| {
                     (file != default_slots[slot])
                         .then(|| {
                             load_layer3_graphics_bytes(

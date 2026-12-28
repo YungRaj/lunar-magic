@@ -837,7 +837,10 @@ const VERIFY_STEPS: &[DemoStep] = &[
     },
 ];
 
-fn write_downsampled_rgba(image: &egui::ColorImage, writer: &mut BufWriter<File>) -> Result<(), String> {
+fn write_downsampled_rgba(
+    image: &egui::ColorImage,
+    writer: &mut BufWriter<File>,
+) -> Result<(), String> {
     let src_w = image.size[0];
     let src_h = image.size[1];
     let mut row_buf = vec![0_u8; FRAME_WIDTH * 4];
@@ -854,9 +857,21 @@ fn write_downsampled_rgba(image: &egui::ColorImage, writer: &mut BufWriter<File>
                 let p01 = image.pixels[(by + 1) * src_w + bx].to_srgba_unmultiplied();
                 let p11 = image.pixels[(by + 1) * src_w + bx + 1].to_srgba_unmultiplied();
                 [
-                    ((u16::from(p00[0]) + u16::from(p10[0]) + u16::from(p01[0]) + u16::from(p11[0])) / 4) as u8,
-                    ((u16::from(p00[1]) + u16::from(p10[1]) + u16::from(p01[1]) + u16::from(p11[1])) / 4) as u8,
-                    ((u16::from(p00[2]) + u16::from(p10[2]) + u16::from(p01[2]) + u16::from(p11[2])) / 4) as u8,
+                    ((u16::from(p00[0])
+                        + u16::from(p10[0])
+                        + u16::from(p01[0])
+                        + u16::from(p11[0]))
+                        / 4) as u8,
+                    ((u16::from(p00[1])
+                        + u16::from(p10[1])
+                        + u16::from(p01[1])
+                        + u16::from(p11[1]))
+                        / 4) as u8,
+                    ((u16::from(p00[2])
+                        + u16::from(p10[2])
+                        + u16::from(p01[2])
+                        + u16::from(p11[2]))
+                        / 4) as u8,
                     255,
                 ]
             } else {
@@ -1169,9 +1184,7 @@ impl NativeApplication {
                     .demo_insert_sprite(0x06, 0, 14, 18);
             }
             35 => {
-                let _ = self
-                    .vanilla_level_editor
-                    .demo_insert_sprite(0xab, 0, 4, 21);
+                let _ = self.vanilla_level_editor.demo_insert_sprite(0xab, 0, 4, 21);
                 let _ = self
                     .vanilla_level_editor
                     .demo_insert_sprite(0x3e, 0, 11, 14);
@@ -1188,8 +1201,11 @@ impl NativeApplication {
                 self.level_view_visibility.tile_grid = false;
                 self.level_view_visibility.screen_overlay = LevelScreenOverlay::None;
                 self.vanilla_level_editor.toolbar_animation_step();
-                self.vanilla_level_editor
-                    .demo_configure_view(true, false, ((step - 37) as i16) * 2);
+                self.vanilla_level_editor.demo_configure_view(
+                    true,
+                    false,
+                    ((step - 37) as i16) * 2,
+                );
             }
             // === ACT 2: Live 8x8 Graphics Painter, Map16 Editor & Shared Palette ===
             42 => {
@@ -1266,7 +1282,8 @@ impl NativeApplication {
                 let _ = self.try_dispatch(context, Command::SelectLevel(0x105));
                 let _ = self.try_dispatch(context, Command::ShowMap16);
                 self.rom_map16_editor.open(&self.app);
-                self.rom_map16_editor.demo_select_page_and_tile(0, 0x25, true);
+                self.rom_map16_editor
+                    .demo_select_page_and_tile(0, 0x25, true);
             }
             50 => {
                 self.rom_map16_editor
@@ -1370,10 +1387,18 @@ impl NativeApplication {
                     .demo_paint_layer2_from_sample(&coords, (10, 30));
             }
             // Switch to Layer 1 & paint walking path tiles + Level Dot onto our new bay island
-            68 => self.rom_overworld_editor.demo_paint_layer1_tile(11, 18, 0x0012),
-            69 => self.rom_overworld_editor.demo_paint_layer1_tile(12, 18, 0x0012),
-            70 => self.rom_overworld_editor.demo_paint_layer1_tile(13, 18, 0x0012),
-            71 => self.rom_overworld_editor.demo_paint_layer1_tile(14, 18, 0x0058),
+            68 => self
+                .rom_overworld_editor
+                .demo_paint_layer1_tile(11, 18, 0x0012),
+            69 => self
+                .rom_overworld_editor
+                .demo_paint_layer1_tile(12, 18, 0x0012),
+            70 => self
+                .rom_overworld_editor
+                .demo_paint_layer1_tile(13, 18, 0x0012),
+            71 => self
+                .rom_overworld_editor
+                .demo_paint_layer1_tile(14, 18, 0x0058),
             // Undo -> Redo on island stage node
             72 => self.rom_overworld_editor.demo_undo(),
             73 => self.rom_overworld_editor.demo_redo(),
@@ -1394,8 +1419,12 @@ impl NativeApplication {
                     if self.try_dispatch(context, cmd) {
                         self.rom_overworld_editor
                             .commit_succeeded_and_refresh(&self.app);
-                        self.rom_overworld_editor
-                            .demo_configure_overworld(0, (32, 136), 115, false);
+                        self.rom_overworld_editor.demo_configure_overworld(
+                            0,
+                            (32, 136),
+                            115,
+                            false,
+                        );
                     } else {
                         eprintln!("[demo] step 79 overworld try_dispatch returned false");
                     }
@@ -1406,7 +1435,8 @@ impl NativeApplication {
             // Live Level Name Typing on Level $105 ('YOSHI'S ISLAND 2') + Commit
             80 => {
                 self.rom_overworld_level_name_editor.open(&self.app);
-                self.rom_overworld_level_name_editor.demo_select_level("105");
+                self.rom_overworld_level_name_editor
+                    .demo_select_level("105");
             }
             81 => self
                 .rom_overworld_level_name_editor
@@ -1443,10 +1473,9 @@ impl NativeApplication {
             88 => self
                 .rom_overworld_message_editor
                 .demo_set_message_text(0, "WELCOME TO YOSHI\nSUNSET ISLAND!"),
-            89 => self.rom_overworld_message_editor.demo_set_message_text(
-                0,
-                "WELCOME TO YOSHI\nSUNSET ISLAND!\nBUILT IN RUST LM!",
-            ),
+            89 => self
+                .rom_overworld_message_editor
+                .demo_set_message_text(0, "WELCOME TO YOSHI\nSUNSET ISLAND!\nBUILT IN RUST LM!"),
             90 => {
                 if let Ok(Some(cmd)) = self
                     .rom_overworld_message_editor
@@ -1567,7 +1596,8 @@ impl NativeApplication {
             }
             2 => {
                 self.rom_overworld_level_name_editor.open(&self.app);
-                self.rom_overworld_level_name_editor.demo_select_level("105");
+                self.rom_overworld_level_name_editor
+                    .demo_select_level("105");
             }
             3 => {
                 self.demo_close_floating_editors();
@@ -1576,7 +1606,8 @@ impl NativeApplication {
             4 => {
                 self.demo_close_floating_editors();
                 self.rom_title_tilemap_editor.open(&self.app);
-                self.rom_title_tilemap_editor.demo_configure(2, false, false);
+                self.rom_title_tilemap_editor
+                    .demo_configure(2, false, false);
             }
             _ => {}
         }

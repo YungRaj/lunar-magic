@@ -5,22 +5,20 @@ use lm_app::{
 };
 use lm_graphics::{Bgr555, GraphicsTileChange, IndexedTile, SmwPaletteFile};
 use lm_level::{
-    NativeSpriteRecordFields, ObjectCoordinateNibbles, ObjectEdit, ObjectRecord,
-    SpriteLengthTable, SpriteRecord, SpriteToken,
+    NativeSpriteRecordFields, ObjectCoordinateNibbles, ObjectEdit, ObjectRecord, SpriteLengthTable,
+    SpriteRecord, SpriteToken,
 };
 use lm_overworld::{OverworldLevelName, OverworldMessage};
 use lm_profile::{
     CustomOverworldPaletteTable, SMW_US_V1_CHECKSUM_FIELD, SmwUsV1Map16RuntimeGeneration,
     SmwUsV1VramPatchState, compose_smw_us_v1_level_palette, detect_smw_us_v1_vram_patch,
     load_smw_us_v1_custom_overworld_palettes_for_mapper, load_smw_us_v1_overworld_messages,
-    probe_smw_us_v1_map16_runtime_generation,
-    save_smw_us_v1_custom_overworld_palettes_for_mapper, smw_us_v1_boss_sequence_locator,
-    smw_us_v1_builtin_map16_runtime_installation_plan,
+    probe_smw_us_v1_map16_runtime_generation, save_smw_us_v1_custom_overworld_palettes_for_mapper,
+    smw_us_v1_boss_sequence_locator, smw_us_v1_builtin_map16_runtime_installation_plan,
     smw_us_v1_normal_vram_patch_installation_plan, smw_us_v1_overworld_level_name_locator,
-    smw_us_v1_overworld_level_name_runtime,
-    smw_us_v1_shared_palette_layout, smw_us_v1_title_recording_locator,
-    smw_us_v1_title_tilemap_locator, smw_us_v1_vanilla_graphics_layout,
-    smw_us_v1_vanilla_level_layout,
+    smw_us_v1_overworld_level_name_runtime, smw_us_v1_shared_palette_layout,
+    smw_us_v1_title_recording_locator, smw_us_v1_title_tilemap_locator,
+    smw_us_v1_vanilla_graphics_layout, smw_us_v1_vanilla_level_layout,
 };
 use lm_project::{GraphicsSaveOptions, LevelSaveOptions};
 use lm_rats::{AllocationPolicy, ProtectedRange};
@@ -115,7 +113,10 @@ fn real_smw_end_to_end_edit_save_and_cold_reopen() {
         .records
     );
     assert!(level_ctrl.undo());
-    assert_eq!(level_ctrl.level().layer1.objects.records.len(), before_objects);
+    assert_eq!(
+        level_ctrl.level().layer1.objects.records.len(),
+        before_objects
+    );
     assert!(level_ctrl.redo());
     assert_eq!(
         level_ctrl.level().layer1.objects.records.len(),
@@ -364,9 +365,8 @@ fn real_smw_end_to_end_edit_save_and_cold_reopen() {
         .install_relocatable_patch(&map16_plan)
         .expect("install Map16 prerequisite runtime");
 
-    let vram_plan =
-        smw_us_v1_normal_vram_patch_installation_plan(final_project.rom.logical_len())
-            .expect("build Normal VRAM patch plan");
+    let vram_plan = smw_us_v1_normal_vram_patch_installation_plan(final_project.rom.logical_len())
+        .expect("build Normal VRAM patch plan");
     final_project
         .install_relocatable_patch(&vram_plan)
         .expect("install Normal VRAM patch");

@@ -191,7 +191,10 @@ fn commit_native_assets(
         };
         entrances.apply_edits(entrance_edits)?;
         let entrance_prepared = entrances.prepare_commit("Stage owned aggregate entrances")?;
-        staged.apply_mutation("Stage owned aggregate entrances", &entrance_prepared.mutation)?;
+        staged.apply_mutation(
+            "Stage owned aggregate entrances",
+            &entrance_prepared.mutation,
+        )?;
     }
 
     let combined = RomMutation::between(mapper, &original_logical, staged.rom.logical_bytes())?;
