@@ -4,7 +4,7 @@
 
 ### *A native, cross-platform Super Mario World ROM editor & transactional SNES engine*
 
-[![Release](https://img.shields.io/badge/release-v1.0.1-6366f1?style=for-the-badge&logo=rust&logoColor=white)](docs/PORTABLE_RELEASES.md)
+[![Release](https://img.shields.io/badge/release-v1.1.0-6366f1?style=for-the-badge&logo=rust&logoColor=white)](CHANGELOG.md)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B_%C2%B7_Edition_2024-orange?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
 [![Feature Parity](https://img.shields.io/badge/feature_parity-65%2F65_pass-10b981?style=for-the-badge&logo=checkmarx&logoColor=white)](docs/FEATURE_PARITY_MATRIX.md)
 [![Platforms](https://img.shields.io/badge/platforms-macOS_%C2%B7_Linux_%C2%B7_Windows-0ea5e9?style=for-the-badge)](#quick-start)
@@ -33,7 +33,7 @@
 <a id="highlights"></a>
 ## ✨ Highlights
 
-**Lunar Magic in Rust (`v1.0.1`)** is a native, cross-platform Super Mario World ROM editor, format toolkit, and transactional SNES editing engine for **macOS, Linux, and Windows** — built in Rust Edition 2024 with **65/65 tracked product parity rows passing** in the [Feature Parity Matrix](docs/FEATURE_PARITY_MATRIX.md).
+**Lunar Magic in Rust (`v1.1.0`)** is a native, cross-platform Super Mario World ROM editor, format toolkit, transactional SNES editing engine, and AI-ready MCP server for **macOS, Linux, and Windows** — built in Rust Edition 2024 with **65/65 tracked product parity rows passing** in the [Feature Parity Matrix](docs/FEATURE_PARITY_MATRIX.md).
 
 | Area | Capabilities |
 | :--- | :--- |
@@ -41,8 +41,8 @@
 | 🌍 **Playable Overworld Suite** | Full Layer 1 paths & stage nodes, Layer 2 8×8 terrain painting with auto-bordered tiles, custom `$1C00` palettes, events & silent events, Star/Pipe warps, player starts, overworld sprites, messages, 19-tile SMW level names, and music. |
 | 🎨 **Graphics, Map16 & Palettes** | Visual 8-page Map16 editor (subtiles + Acts-Like + auto-expansion on 512 KiB ROMs), 2bpp/3bpp/4bpp 8×8 tile graphics painter (`GFXxx` & `AllGFX.bin`), color-map filters, and shared/custom SNES palette editing with OKLab tinting & PNG theme import. |
 | 🎬 **Title Screen & Credits** | Visual 32×29 2bpp Title Screen Layer 3 tilemap editor with live **SUPER MARIO WORLD™** rendering & 8×8 tile picker, 60 fps title-screen movement recording & emulator extraction, and Credits editor. |
-| 🛡️ **Transactional Engine & Safety** | Failure-atomic ROM commits with full Undo/Redo, validated RATS allocation & reclamation, LoROM/FastROM/ExLoROM/SA-1 addressing, automatic checksum repair, audited **Normal VRAM Patch** (with automatic Map16 runtime install), and checksummed multi-session crash recovery. |
-| 🎮 **Live Testing & Tooling** | Isolated `lm-libretro` live emulator backend + permission-gated external emulator launcher, headless `lm-cli` format/render/oracle tooling, deterministic portable bundles (`lm-package`), verified updater (`lm-update`), and rollback launcher (`lm-launcher`). |
+| 🛡️ **Transactional Engine & Safety** | Failure-atomic ROM commits with full Undo/Redo, validated RATS allocation & reclamation, LoROM/FastROM/ExLoROM/SA-1 addressing, automatic checksum repair, full **Normal, HD 16:9, and HD 21:9 VRAM Patches** (across LoROM/ExLoROM/SA-1 with automatic Map16 prerequisite), and checksummed multi-session crash recovery. |
+| 🎮 **Live Testing, MCP & Tooling** | Isolated `lm-libretro` live emulator backend (`F4`/`F5`), drag-and-drop ROM/MWL/SSC/MW2/MWT loading, sibling `.ssc`/`.mw2`/`.mwt` auto-discovery, searchable `Shift+F1` shortcut cheat-sheet, transactional `lm-mcp` MCP server, headless `lm-cli`, deterministic portable bundles & macOS `.app` packaging (`lm-package`), verified updater (`lm-update`), and rollback launcher (`lm-launcher`). |
 
 ---
 
@@ -166,13 +166,23 @@ cargo run -p lm-cli -- render-level \
   16 27 0 0 level.png
 ```
 
-### 📦 Portable Release Bundles
+### 📦 Portable Release Bundles & macOS `.app`
 
-Build a deterministic, SHA-256-verified portable release archive containing `lm-native`, `lm-cli`, `lm-libretro`, and `lm-launcher` (see [docs/PORTABLE_RELEASES.md](docs/PORTABLE_RELEASES.md)):
+Build a deterministic, SHA-256-verified portable release archive containing `lm-native`, `lm-cli`, `lm-libretro`, `lm-launcher`, and `lm-mcp` (add `--macos-app-bundle` on macOS to also emit `Lunar Magic.app`; see [docs/PORTABLE_RELEASES.md](docs/PORTABLE_RELEASES.md)):
 
 ```sh
-cargo run -p lm-package -- --version 1.0.1 --output-dir dist
+cargo run -p lm-package -- --bin-dir target/release --target aarch64-apple-darwin --version 1.1.0 --output-dir dist --macos-app-bundle
 ```
+
+### 🤖 Transactional MCP Server (`lm-mcp`)
+
+Run the zero-dependency JSON-RPC 2.0 MCP server over stdio to let AI coding agents inspect and edit SMW ROMs safely through `lm-app` & `lm-project` transactions:
+
+```sh
+cargo run -p lm-mcp
+```
+
+Exposes 14 validated tools: `open_rom`, `rom_info`, `inspect_level`, `add_level_object`, `add_level_sprite`, `delete_level_object`, `delete_level_sprite`, `inspect_overworld_level_names`, `set_overworld_level_name`, `install_vram_patch`, `undo`, `redo`, `save_rom`, and `verify_rom`.
 
 ---
 
@@ -186,6 +196,7 @@ flowchart TB
     subgraph UI["🖥️ Frontends & Execution"]
         native["lm-native (egui / eframe GUI)"]
         cli["lm-cli (Headless CLI)"]
+        mcp["lm-mcp (Transactional MCP Server)"]
         libretro["lm-libretro (Isolated Emulator Process)"]
         windows["lm-windows (Win32 Shell / Clipboard)"]
     end
@@ -223,6 +234,7 @@ flowchart TB
 
     native --> app
     cli --> app
+    mcp --> app
     native -.-> libretro
     native -.-> windows
     app --> project
@@ -235,7 +247,7 @@ flowchart TB
     launch -.-> upd
 ```
 
-### 🗂️ Workspace Crates (20 Members)
+### 🗂️ Workspace Crates (21 Members)
 
 | Layer | Crate | Responsibility |
 | :--- | :--- | :--- |
@@ -254,6 +266,7 @@ flowchart TB
 | **⚙️ Application** | [`lm-app`](crates/lm-app) | GUI-neutral application state, revision-checked commands, controllers, crash recovery |
 | **🖥️ Frontends** | [`lm-native`](crates/lm-native) | Cross-platform `egui`/`eframe` graphical editor |
 | | [`lm-cli`](crates/lm-cli) | Headless format inspection, rendering, ROM-editing, and oracle CLI |
+| | [`lm-mcp`](crates/lm-mcp) | Zero-dependency JSON-RPC 2.0 MCP server for transactional AI-assisted SMW editing |
 | | [`lm-libretro`](crates/lm-libretro) | Isolated out-of-process libretro ABI host communicating via bounded binary IPC |
 | | [`lm-windows`](crates/lm-windows) | Isolated Windows shell, registry, and clipboard integration |
 | **📦 Distribution** | [`lm-package`](crates/lm-package) | Deterministic create-new portable release archives and SHA-256 manifests |
@@ -277,6 +290,7 @@ flowchart TB
 | Document | Description |
 | :--- | :--- |
 | 📖 [docs/README.md](docs/README.md) | Master documentation index & reading order |
+| 📋 [CHANGELOG.md](CHANGELOG.md) | Release history and version highlights |
 | 🎮 [docs/USAGE.md](docs/USAGE.md) | Illustrated editor guide, controls, and safe editing workflow |
 | ✅ [docs/FEATURE_PARITY_MATRIX.md](docs/FEATURE_PARITY_MATRIX.md) | Complete 65/65 product feature-parity ledger |
 | 🏗️ [docs/REIMPLEMENTATION_ARCHITECTURE.md](docs/REIMPLEMENTATION_ARCHITECTURE.md) | Layered system design, transactions, and controller contracts |
@@ -378,9 +392,22 @@ Use `LM_WINE_EXECUTABLE` and `LM_MINGW_CC` to override the target executable or 
 </details>
 
 <details>
-<summary><strong>🤖 Roadmap: Future Automation &amp; MCP Server Integration</strong></summary>
+<summary><strong>🤖 MCP Client Integration Example (<code>lm-mcp</code>)</strong></summary>
 
-Because every editor mutation already passes through validated, revision-checked `lm-app` commands and `lm-project` transactions, a planned optional **MCP server** will expose the exact same transactional pipeline to local AI and automation clients — enabling scripted level inspection, construction, ROM builds, emulator smoke runs, and structured validation without ever bypassing ROM safety guarantees.
+Configure any stdio MCP client (Claude Desktop, Gemini CLI, Cursor, Codex, etc.) to launch the built `lm-mcp` binary:
+
+```json
+{
+  "mcpServers": {
+    "lunar-magic": {
+      "command": "/path/to/lm-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+Every mutation passes through `lm-app` & `lm-project` revision-checked transactions with automatic checksum repair, RATS validation, full Undo/Redo, and cold-reopen verification via `verify_rom`.
 
 </details>
 

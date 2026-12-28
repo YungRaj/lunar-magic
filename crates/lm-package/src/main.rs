@@ -25,6 +25,9 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Result<(), Pa
     println!("{}", result.archive.display());
     println!("{}", result.checksum.display());
     println!("{}", result.update_manifest.display());
+    if let Some(app_bundle) = result.macos_app_bundle {
+        println!("{}", app_bundle.display());
+    }
     Ok(())
 }
 
@@ -35,6 +38,7 @@ struct Options {
     project_root: PathBuf,
     target: String,
     version: String,
+    macos_app_bundle: bool,
 }
 
 impl Options {
@@ -46,11 +50,21 @@ impl Options {
         let mut project_root = None;
         let mut target = None;
         let mut version = None;
+        let mut macos_app_bundle = false;
         let mut arguments = arguments.into_iter();
         while let Some(argument) = arguments.next() {
             let argument = argument
                 .into_string()
                 .map_err(|_| PackageError::Arguments("option names must be UTF-8".into()))?;
+            if argument == "--macos-app-bundle" {
+                if macos_app_bundle {
+                    return Err(PackageError::Arguments(
+                        "--macos-app-bundle was supplied twice".into(),
+                    ));
+                }
+                macos_app_bundle = true;
+                continue;
+            }
             let value = match argument.as_str() {
                 "--bin-dir" | "--output-dir" | "--project-root" | "--target" | "--version" => {
                     arguments.next().ok_or_else(|| {
@@ -59,7 +73,7 @@ impl Options {
                 }
                 "--help" | "-h" => {
                     return Err(PackageError::Arguments(
-                        "usage: lm-package --bin-dir DIR --output-dir DIR --target TRIPLE [--version VERSION] [--project-root DIR]".into(),
+                        "usage: lm-package --bin-dir DIR --output-dir DIR --target TRIPLE [--version VERSION] [--project-root DIR] [--macos-app-bundle]".into(),
                     ));
                 }
                 _ => {
@@ -98,6 +112,7 @@ impl Options {
             project_root: project_root.unwrap_or(current),
             target: target.ok_or_else(|| PackageError::Arguments("--target is required".into()))?,
             version: version.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
+            macos_app_bundle,
         };
         validate_component("target", &options.target)?;
         validate_component("version", &options.version)?;
@@ -133,6 +148,7 @@ struct PackageResult {
     archive: PathBuf,
     checksum: PathBuf,
     update_manifest: PathBuf,
+    macos_app_bundle: Option<PathBuf>,
 }
 
 fn package(options: &Options) -> Result<PackageResult, PackageError> {
@@ -185,6 +201,14 @@ fn package(options: &Options) -> Result<PackageResult, PackageError> {
             0o644,
         )?,
     ];
+    let optional_mcp = options.bin_dir.join(format!("lm-mcp{executable_suffix}"));
+    if optional_mcp.is_file() {
+        files.push(input_file(
+            &optional_mcp,
+            format!("lm-mcp{executable_suffix}"),
+            0o755,
+        )?);
+    }
     files.sort_by(|left, right| left.name.cmp(&right.name));
     let manifest = release_manifest(&options.version, &options.target, &files);
     files.push(InputFile {
@@ -227,11 +251,107 @@ fn package(options: &Options) -> Result<PackageResult, PackageError> {
         let _checksum_cleanup = fs::remove_file(&checksum);
         return Err(error);
     }
+    let macos_app_bundle = if options.macos_app_bundle {
+        Some(create_macos_app_bundle(options, &files)?)
+    } else {
+        None
+    };
     Ok(PackageResult {
         archive,
         checksum,
         update_manifest,
+        macos_app_bundle,
     })
+}
+
+fn create_macos_app_bundle(
+    options: &Options,
+    files: &[InputFile],
+) -> Result<PathBuf, PackageError> {
+    let app_dir = options.output_dir.join("Lunar Magic.app");
+    if app_dir.exists() {
+        return Err(PackageError::Output {
+            path: app_dir,
+            source: io::Error::new(io::ErrorKind::AlreadyExists, "app bundle already exists"),
+        });
+    }
+    let contents = app_dir.join("Contents");
+    let macos_dir = contents.join("MacOS");
+    let resources_dir = contents.join("Resources");
+    fs::create_dir_all(&macos_dir).map_err(PackageError::Io)?;
+    fs::create_dir_all(&resources_dir).map_err(PackageError::Io)?;
+
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Lunar Magic</string>
+    <key>CFBundleExecutable</key>
+    <string>lm-native</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.yungraj.lunar-magic-rust</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Lunar Magic</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>{version}</string>
+    <key>CFBundleVersion</key>
+    <string>{version}</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Super Nintendo ROM</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>sfc</string>
+                <string>smc</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Lunar Magic Level</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>mwl</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
+"#,
+        version = options.version
+    );
+    create_new(&contents.join("Info.plist"), plist.as_bytes())?;
+
+    for file in files {
+        let dest = if file.mode == 0o755 {
+            macos_dir.join(&file.name)
+        } else {
+            resources_dir.join(&file.name)
+        };
+        create_new(&dest, &file.bytes)?;
+        #[cfg(unix)]
+        if file.mode == 0o755 {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&dest, fs::Permissions::from_mode(0o755))
+                .map_err(PackageError::Io)?;
+        }
+    }
+    Ok(app_dir)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -511,6 +631,7 @@ mod tests {
             project_root: project.clone(),
             target: "x86_64-test-none".into(),
             version: "1.2.3".into(),
+            macos_app_bundle: false,
         };
         let first = package(&options(root.path().join("first"))).unwrap();
         let second = package(&options(root.path().join("second"))).unwrap();
@@ -597,6 +718,44 @@ mod tests {
         assert!(manifest.starts_with("LMRELEASE1\nversion 1.2.3\ntarget x86_64-test-none\n"));
         assert!(manifest.contains(&format!("file lm-native 6 {}", hex_sha256(b"native"))));
         assert!(manifest.contains(&format!("file lm-libretro 8 {}", hex_sha256(b"libretro"))));
+    }
+
+    #[test]
+    fn macos_app_bundle_creates_complete_info_plist_and_executables() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let bin = root.path().join("bin");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        for (path, bytes) in [
+            (project.join("README.md"), b"readme".as_slice()),
+            (project.join("LICENSE-MIT"), b"mit"),
+            (project.join("LICENSE-APACHE"), b"apache"),
+            (bin.join("lm-launcher"), b"launcher"),
+            (bin.join("lm-native"), b"native"),
+            (bin.join("lm-cli"), b"cli"),
+            (bin.join("lm-libretro"), b"libretro"),
+            (bin.join("lm-mcp"), b"mcp"),
+        ] {
+            fs::write(path, bytes).unwrap();
+        }
+        let result = package(&Options {
+            bin_dir: bin,
+            output_dir: root.path().join("out"),
+            project_root: project,
+            target: "aarch64-apple-darwin".into(),
+            version: "1.1.0".into(),
+            macos_app_bundle: true,
+        })
+        .unwrap();
+        let app_dir = result.macos_app_bundle.expect("app bundle path");
+        let plist = fs::read_to_string(app_dir.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("<string>lm-native</string>"));
+        assert!(plist.contains("<string>1.1.0</string>"));
+        assert!(plist.contains("<string>sfc</string>"));
+        assert!(app_dir.join("Contents/MacOS/lm-native").is_file());
+        assert!(app_dir.join("Contents/MacOS/lm-mcp").is_file());
+        assert!(app_dir.join("Contents/Resources/README.md").is_file());
     }
 
     #[test]

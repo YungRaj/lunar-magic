@@ -25,10 +25,115 @@ const OWNER_MAGIC: u16 = 0x4d4c;
 const CURRENT_GENERATION: u16 = 0x0115;
 const NORMAL_PAYLOAD_LEN: usize = 0x3390;
 const NORMAL_METADATA_LEN: usize = 0x0720;
+const HD16X9_PAYLOAD_LEN: usize = 0x3930;
+const HD16X9_METADATA_LEN: usize = 0x0760;
+const HD21X9_PAYLOAD_LEN: usize = 0x3ce0;
+const HD21X9_METADATA_LEN: usize = 0x07c0;
 const NORMAL_RESOURCE: &str = include_str!("assets/vram_patch_normal_lm363.bin.gz.b64");
+const NORMAL_EXLOROM_RESOURCE: &str =
+    include_str!("assets/vram_patch_normal_exlorom_lm363.bin.gz.b64");
+const NORMAL_SA1_RESOURCE: &str = include_str!("assets/vram_patch_normal_sa1_lm363.bin.gz.b64");
+const HD16X9_RESOURCE: &str = include_str!("assets/vram_patch_hd16x9_lm363.bin.gz.b64");
+const HD16X9_EXLOROM_RESOURCE: &str =
+    include_str!("assets/vram_patch_hd16x9_exlorom_lm363.bin.gz.b64");
+const HD16X9_SA1_RESOURCE: &str = include_str!("assets/vram_patch_hd16x9_sa1_lm363.bin.gz.b64");
+const HD21X9_RESOURCE: &str = include_str!("assets/vram_patch_hd21x9_lm363.bin.gz.b64");
+const HD21X9_EXLOROM_RESOURCE: &str =
+    include_str!("assets/vram_patch_hd21x9_exlorom_lm363.bin.gz.b64");
+const HD21X9_SA1_RESOURCE: &str = include_str!("assets/vram_patch_hd21x9_sa1_lm363.bin.gz.b64");
 const OPTIONAL_EXTERNAL_POINTER: [u8; 3] = [0x5b, 0x28, 0x6b];
 const NORMAL_SEARCH_START: usize = 0x0008_0000;
+const EXLOROM_WRAM_MIRROR_START: usize = 0x007f_0000;
 
+/// Lunar Magic 3.63 VRAM patch variant selected in Change VRAM Patch Options (`$24E8`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SmwUsV1VramPatchKind {
+    /// Standard 4:3 VRAM optimization patch (version byte `1`).
+    Normal,
+    /// Widescreen HD 16:9 VRAM optimization patch (version byte `2`).
+    Hd16x9,
+    /// Ultrawide HD 21:9 VRAM optimization patch (version byte `3`).
+    Hd21x9,
+}
+
+impl SmwUsV1VramPatchKind {
+    #[must_use]
+    pub const fn version_byte(self) -> u8 {
+        match self {
+            Self::Normal => 1,
+            Self::Hd16x9 => 2,
+            Self::Hd21x9 => 3,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_version_byte(version: u8) -> Option<Self> {
+        match version {
+            1 => Some(Self::Normal),
+            2 => Some(Self::Hd16x9),
+            3 => Some(Self::Hd21x9),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn payload_len(self) -> usize {
+        match self {
+            Self::Normal => NORMAL_PAYLOAD_LEN,
+            Self::Hd16x9 => HD16X9_PAYLOAD_LEN,
+            Self::Hd21x9 => HD21X9_PAYLOAD_LEN,
+        }
+    }
+
+    #[must_use]
+    pub const fn metadata_len(self) -> usize {
+        match self {
+            Self::Normal => NORMAL_METADATA_LEN,
+            Self::Hd16x9 => HD16X9_METADATA_LEN,
+            Self::Hd21x9 => HD21X9_METADATA_LEN,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal VRAM patch",
+            Self::Hd16x9 => "HD 16:9 VRAM patch",
+            Self::Hd21x9 => "HD 21:9 VRAM patch",
+        }
+    }
+
+    const fn resource_b64(self, mapper: Mapper) -> &'static str {
+        match (self, mapper) {
+            (Self::Normal, Mapper::LoRom) => NORMAL_RESOURCE,
+            (Self::Normal, Mapper::ExLoRom) => NORMAL_EXLOROM_RESOURCE,
+            (Self::Normal, Mapper::Sa1) => NORMAL_SA1_RESOURCE,
+            (Self::Hd16x9, Mapper::LoRom) => HD16X9_RESOURCE,
+            (Self::Hd16x9, Mapper::ExLoRom) => HD16X9_EXLOROM_RESOURCE,
+            (Self::Hd16x9, Mapper::Sa1) => HD16X9_SA1_RESOURCE,
+            (Self::Hd21x9, Mapper::LoRom) => HD21X9_RESOURCE,
+            (Self::Hd21x9, Mapper::ExLoRom) => HD21X9_EXLOROM_RESOURCE,
+            (Self::Hd21x9, Mapper::Sa1) => HD21X9_SA1_RESOURCE,
+        }
+    }
+}
+
+/// Fixed ROM hook sites paired with their `EXPA` entry index (0..10).
+const VRAM_HOOK_SITES: &[(usize, &[u8], u8, usize)] = &[
+    (0x0000_01e2, &[0xf0, 0x62, 0x4c, 0x7a], 0x5c, 0),
+    (0x0000_25a2, &[0x9c, 0x3a, 0x14, 0x20], 0x5c, 1),
+    (0x0000_0209, &[0x22, 0xad, 0x87, 0x00], 0x22, 2),
+    (0x0002_80c7, &[0x22, 0xad, 0x87, 0x00], 0x22, 2),
+    (0x0002_80bf, &[0x22, 0xec, 0x88, 0x05], 0x22, 3),
+    (0x0002_80c3, &[0x22, 0x55, 0x89, 0x05], 0x22, 4),
+    (0x0000_76e4, &[0xe9, 0x0c, 0x00, 0x8d], 0x5c, 5),
+    (0x0000_77e8, &[0xa2, 0x07, 0xb5, 0x1a], 0x5c, 6),
+    (0x0002_80a9, &[0x85, 0x4d, 0x85, 0x4f], 0x5c, 7),
+    (0x0002_86f7, &[0xe2, 0x20, 0xa5, 0x5b], 0x5c, 8),
+    (0x0000_0751, &[0xc2, 0x20, 0xa5, 0x03], 0x5c, 9),
+];
+
+#[cfg(test)]
 const NORMAL_HOOKS: &[(usize, &[u8], u8, usize)] = &[
     (0x0000_01e2, &[0xf0, 0x62, 0x4c, 0x7a], 0x5c, 0x0000),
     (0x0000_25a2, &[0x9c, 0x3a, 0x14, 0x20], 0x5c, 0x2285),
@@ -92,10 +197,6 @@ pub enum SmwUsV1VramPatchState {
 /// Relocates Lunar Magic 3.63's authenticated ordinary-LoROM Normal VRAM runtime to one RATS
 /// payload offset.
 ///
-/// Resource `$1FD` contains a `$3390`-byte runtime followed by `$720` bytes of `LMRE/LOC1`
-/// relocation metadata. The current resource uses `INT2`, `INT3`, `TAB3`, and one `OPT3` request;
-/// its external fixed-address requests are already encoded for pristine SMW-US LoROM.
-///
 /// # Errors
 ///
 /// Rejects malformed embedded evidence, unsupported relocation sections, out-of-range requests,
@@ -103,17 +204,26 @@ pub enum SmwUsV1VramPatchState {
 pub fn smw_us_v1_normal_vram_patch_payload(
     payload_offset: usize,
 ) -> Result<Vec<u8>, SmwUsV1VramPatchBuildError> {
-    let resource = normal_resource()?;
-    let metadata = &resource[NORMAL_PAYLOAD_LEN..];
-    if &metadata[..8] != b"LMRELOC1" {
-        return Err(SmwUsV1VramPatchBuildError::Metadata);
-    }
-    let origin = read_u32(metadata, 8)?;
-    if origin != 0x001f_8000 || read_u32(metadata, 12)? as usize + 16 > metadata.len() {
-        return Err(SmwUsV1VramPatchBuildError::Metadata);
-    }
-    let mut payload = resource[..NORMAL_PAYLOAD_LEN].to_vec();
-    let end = read_u32(metadata, 12)? as usize + 16;
+    smw_us_v1_vram_patch_payload(SmwUsV1VramPatchKind::Normal, Mapper::LoRom, payload_offset)
+}
+
+/// Relocates any Lunar Magic 3.63 VRAM patch variant (`Normal`, `Hd16x9`, `Hd21x9`) for `mapper`
+/// (`LoRom`, `ExLoRom`, `Sa1`) to one RATS payload offset.
+///
+/// # Errors
+///
+/// Rejects malformed embedded evidence, unsupported relocation sections, out-of-range requests,
+/// or a destination that cannot be represented by `mapper`.
+pub fn smw_us_v1_vram_patch_payload(
+    kind: SmwUsV1VramPatchKind,
+    mapper: Mapper,
+    payload_offset: usize,
+) -> Result<Vec<u8>, SmwUsV1VramPatchBuildError> {
+    let resource = vram_resource(kind, mapper)?;
+    let payload_len = kind.payload_len();
+    let metadata = &resource[payload_len..];
+    let (origin, end) = metadata_header(metadata)?;
+    let mut payload = resource[..payload_len].to_vec();
     let mut cursor = 16;
     while cursor + 8 <= end {
         let tag: [u8; 4] = metadata[cursor..cursor + 4].try_into().unwrap();
@@ -125,13 +235,13 @@ pub fn smw_us_v1_normal_vram_patch_payload(
             .ok_or(SmwUsV1VramPatchBuildError::Range)?;
         let data = &metadata[data_start..data_end];
         match &tag {
-            b"INT2" => relocate_grouped(data, origin, payload_offset, 2, &mut payload)?,
-            b"INT3" => relocate_grouped(data, origin, payload_offset, 3, &mut payload)?,
-            b"TAB3" => relocate_ranges(data, origin, payload_offset, &mut payload)?,
-            b"OPT3" => {
+            b"INT2" => relocate_grouped(data, origin, mapper, payload_offset, 2, &mut payload)?,
+            b"INT3" => relocate_grouped(data, origin, mapper, payload_offset, 3, &mut payload)?,
+            b"TAB3" => relocate_ranges(data, origin, mapper, payload_offset, &mut payload)?,
+            b"OPT3" if mapper == Mapper::LoRom => {
                 write_grouped_constant(data, origin, OPTIONAL_EXTERNAL_POINTER, &mut payload)?
             }
-            b"EXPA" | b"EXT1" | b"EXT3" => {}
+            b"OPT3" | b"EXPA" | b"EXT1" | b"EXT3" => {}
             b"REND" => break,
             _ => return Err(SmwUsV1VramPatchBuildError::UnsupportedSection(tag)),
         }
@@ -142,21 +252,41 @@ pub fn smw_us_v1_normal_vram_patch_payload(
 
 /// Builds Lunar Magic 3.63's exact ordinary-LoROM Normal VRAM runtime transaction.
 ///
-/// The embedded `$1FD` resource remains relocatable: all `INT2`, `INT3`, and `TAB3` requests are
-/// represented as project fixups, while the eleven fixed ROM hooks and metadata version byte use
-/// the authenticated pristine SMW-US revision-0 preconditions.
-///
 /// # Errors
 ///
 /// Rejects malformed or unsupported relocation metadata in the authenticated resource.
 pub fn smw_us_v1_normal_vram_patch_installation_plan(
     image_len: usize,
 ) -> Result<RelocatablePatchPlan, SmwUsV1VramPatchBuildError> {
-    let resource = normal_resource()?;
-    let metadata = &resource[NORMAL_PAYLOAD_LEN..];
+    smw_us_v1_vram_patch_installation_plan(SmwUsV1VramPatchKind::Normal, Mapper::LoRom, image_len)
+}
+
+/// Builds a relocatable VRAM patch transaction for any Lunar Magic 3.63 variant (`Normal`,
+/// `Hd16x9`, `Hd21x9`) and mapper (`LoRom`, `ExLoRom`, `Sa1`).
+///
+/// Hook target offsets are read directly from each resource's `EXPA` table (matching
+/// `CollectRelocationOffsetsFromTable` in `InstallVramPatchRuntime`), while the version byte is
+/// written as `1` (Normal), `2` (HD 16:9), or `3` (HD 21:9).
+///
+/// # Errors
+///
+/// Rejects malformed or unsupported relocation metadata in the authenticated resource.
+pub fn smw_us_v1_vram_patch_installation_plan(
+    kind: SmwUsV1VramPatchKind,
+    mapper: Mapper,
+    image_len: usize,
+) -> Result<RelocatablePatchPlan, SmwUsV1VramPatchBuildError> {
+    let resource = vram_resource(kind, mapper)?;
+    let payload_len = kind.payload_len();
+    let metadata = &resource[payload_len..];
     let (origin, end) = metadata_header(metadata)?;
-    let mut payload = resource[..NORMAL_PAYLOAD_LEN].to_vec();
+    let mut payload = resource[..payload_len].to_vec();
     let mut fixups = Vec::new();
+    let mut expa_offsets: Vec<usize> = Vec::new();
+    let long24_encoding = match mapper {
+        Mapper::LoRom => PatchFixupEncoding::Long24LowBank,
+        Mapper::ExLoRom | Mapper::Sa1 => PatchFixupEncoding::Long24,
+    };
     let mut cursor = 16;
     while cursor + 8 <= end {
         let tag: [u8; 4] = metadata[cursor..cursor + 4].try_into().unwrap();
@@ -168,17 +298,25 @@ pub fn smw_us_v1_normal_vram_patch_installation_plan(
             .ok_or(SmwUsV1VramPatchBuildError::Range)?;
         let data = &metadata[data_start..data_end];
         match &tag {
+            b"EXPA" => {
+                visit_groups(data, |_identifier, locations| {
+                    for location in locations {
+                        expa_offsets.push(
+                            location
+                                .checked_sub(origin)
+                                .ok_or(SmwUsV1VramPatchBuildError::Range)?
+                                as usize,
+                        );
+                    }
+                    Ok(())
+                })?;
+            }
             b"INT2" => {
                 collect_grouped_fixups(data, origin, PatchFixupEncoding::Low16, &mut fixups)?
             }
-            b"INT3" => collect_grouped_fixups(
-                data,
-                origin,
-                PatchFixupEncoding::Long24LowBank,
-                &mut fixups,
-            )?,
-            b"TAB3" => collect_range_fixups(data, origin, &payload, &mut fixups)?,
-            b"OPT3" => {
+            b"INT3" => collect_grouped_fixups(data, origin, long24_encoding, &mut fixups)?,
+            b"TAB3" => collect_range_fixups(data, origin, &payload, long24_encoding, &mut fixups)?,
+            b"OPT3" if mapper == Mapper::LoRom => {
                 let mut overrides = Vec::new();
                 visit_groups(data, |_identifier, locations| {
                     for location in locations {
@@ -199,24 +337,28 @@ pub fn smw_us_v1_normal_vram_patch_installation_plan(
                 });
                 write_grouped_constant(data, origin, OPTIONAL_EXTERNAL_POINTER, &mut payload)?
             }
-            b"EXPA" | b"EXT1" | b"EXT3" => {}
+            b"OPT3" | b"EXT1" | b"EXT3" => {}
             b"REND" => break,
             _ => return Err(SmwUsV1VramPatchBuildError::UnsupportedSection(tag)),
         }
         cursor = data_end;
     }
 
-    let mut writes = NORMAL_HOOKS
+    if expa_offsets.len() < 10 {
+        return Err(SmwUsV1VramPatchBuildError::Metadata);
+    }
+
+    let mut writes = VRAM_HOOK_SITES
         .iter()
-        .map(|&(offset, expected, opcode, target_addend)| PatchWrite {
+        .map(|&(offset, expected, opcode, expa_index)| PatchWrite {
             offset,
             expected: expected.to_vec(),
             replacement: vec![opcode, 0, 0, 0],
             fixups: vec![PatchFixup {
                 offset: 1,
                 target_payload: 0,
-                target_addend,
-                encoding: PatchFixupEncoding::Long24LowBank,
+                target_addend: expa_offsets[expa_index],
+                encoding: long24_encoding,
             }],
         })
         .collect::<Vec<_>>();
@@ -236,19 +378,24 @@ pub fn smw_us_v1_normal_vram_patch_installation_plan(
         PatchWrite {
             offset: SMW_US_V1_LM_VRAM_VERSION_OFFSET,
             expected: vec![0xff],
-            replacement: vec![0x01],
+            replacement: vec![kind.version_byte()],
             fixups: Vec::new(),
         },
     ]);
 
-    let search_end = if image_len <= NORMAL_SEARCH_START {
+    let raw_search_end = if image_len <= NORMAL_SEARCH_START {
         NORMAL_SEARCH_START + 0x8000
     } else {
         image_len
     };
+    let search_end = if mapper == Mapper::ExLoRom {
+        raw_search_end.min(EXLOROM_WRAM_MIRROR_START)
+    } else {
+        raw_search_end
+    };
     Ok(RelocatablePatchPlan {
-        description: "install SMW US v1 Normal VRAM patch".into(),
-        mapper: Mapper::LoRom,
+        description: format!("install SMW US v1 {}", kind.label()),
+        mapper,
         allocation: AllocationPolicy::lorom(NORMAL_SEARCH_START..search_end),
         checksum_field: SMW_US_V1_CHECKSUM_FIELD,
         expansion_fill: 0xff,
@@ -260,13 +407,16 @@ pub fn smw_us_v1_normal_vram_patch_installation_plan(
     })
 }
 
-fn normal_resource() -> Result<Vec<u8>, SmwUsV1VramPatchBuildError> {
-    let compressed = decode_base64(NORMAL_RESOURCE)?;
+fn vram_resource(
+    kind: SmwUsV1VramPatchKind,
+    mapper: Mapper,
+) -> Result<Vec<u8>, SmwUsV1VramPatchBuildError> {
+    let compressed = decode_base64(kind.resource_b64(mapper))?;
     let mut resource = Vec::new();
     flate2::read::GzDecoder::new(compressed.as_slice())
         .read_to_end(&mut resource)
         .map_err(SmwUsV1VramPatchBuildError::Gzip)?;
-    if resource.len() != NORMAL_PAYLOAD_LEN + NORMAL_METADATA_LEN {
+    if resource.len() != kind.payload_len() + kind.metadata_len() {
         return Err(SmwUsV1VramPatchBuildError::ResourceLength(resource.len()));
     }
     Ok(resource)
@@ -312,6 +462,7 @@ fn collect_range_fixups(
     data: &[u8],
     origin: u32,
     payload: &[u8],
+    encoding: PatchFixupEncoding,
     output: &mut Vec<PatchFixup>,
 ) -> Result<(), SmwUsV1VramPatchBuildError> {
     if !data.len().is_multiple_of(8) {
@@ -343,16 +494,28 @@ fn collect_range_fixups(
                     .checked_sub(origin)
                     .ok_or(SmwUsV1VramPatchBuildError::Range)?
                     as usize,
-                encoding: PatchFixupEncoding::Long24LowBank,
+                encoding,
             });
         }
     }
     Ok(())
 }
 
+fn encode_vram_snes_address(mapper: Mapper, target_pc: usize) -> Result<u32, RomError> {
+    let raw = pc_to_snes(mapper, target_pc)?;
+    Ok(match mapper {
+        // Lunar Magic emits the low-bank LoROM mirror (`$10xxxx` at this oracle location), while
+        // `lm-rom` deliberately returns the canonical high-bank mirror (`$90xxxx`). ExLoROM and
+        // SA-1 require their canonical bank bytes intact.
+        Mapper::LoRom => raw & 0x007f_ffff,
+        Mapper::ExLoRom | Mapper::Sa1 => raw,
+    })
+}
+
 fn relocate_grouped(
     data: &[u8],
     origin: u32,
+    mapper: Mapper,
     payload_offset: usize,
     width: usize,
     payload: &mut [u8],
@@ -364,9 +527,7 @@ fn relocate_grouped(
         let target_pc = payload_offset
             .checked_add(relative as usize)
             .ok_or(SmwUsV1VramPatchBuildError::Range)?;
-        // Lunar Magic emits the low-bank LoROM mirror (`$10xxxx` at this oracle location), while
-        // `lm-rom` deliberately returns the canonical high-bank mirror (`$90xxxx`).
-        let address = pc_to_snes(Mapper::LoRom, target_pc)? & 0x007f_ffff;
+        let address = encode_vram_snes_address(mapper, target_pc)?;
         let bytes = address.to_le_bytes();
         for location in locations {
             let offset = location
@@ -381,6 +542,7 @@ fn relocate_grouped(
 fn relocate_ranges(
     data: &[u8],
     origin: u32,
+    mapper: Mapper,
     payload_offset: usize,
     payload: &mut [u8],
 ) -> Result<(), SmwUsV1VramPatchBuildError> {
@@ -409,13 +571,13 @@ fn relocate_ranges(
             let relative = address
                 .checked_sub(origin)
                 .ok_or(SmwUsV1VramPatchBuildError::Range)?;
-            let relocated = (pc_to_snes(
-                Mapper::LoRom,
+            let relocated = encode_vram_snes_address(
+                mapper,
                 payload_offset
                     .checked_add(relative as usize)
                     .ok_or(SmwUsV1VramPatchBuildError::Range)?,
-            )? & 0x007f_ffff)
-                .to_le_bytes();
+            )?
+            .to_le_bytes();
             copy_at(payload, offset, &relocated[..3])?;
         }
     }
@@ -512,7 +674,18 @@ fn decode_base64(text: &str) -> Result<Vec<u8>, SmwUsV1VramPatchBuildError> {
     Ok(output)
 }
 
-/// Detects the exact modern VRAM-patch states needed by command `$24E8`.
+/// Detects the exact modern VRAM-patch states needed by command `$24E8` on LoROM images.
+///
+/// # Errors
+///
+/// Returns a ROM range or mapping error if the fixed SMW-US fields cannot be read or the installed
+/// JML operand cannot be represented by LoROM.
+pub fn detect_smw_us_v1_vram_patch(rom: &RomImage) -> Result<SmwUsV1VramPatchState, RomError> {
+    detect_smw_us_v1_vram_patch_for_mapper(rom, Mapper::LoRom)
+}
+
+/// Detects the exact modern VRAM-patch states needed by command `$24E8` for any supported mapper
+/// (`LoRom`, `ExLoRom`, `Sa1`).
 ///
 /// The current generation stores `LM` plus generation `$0115` in the final four payload bytes.
 /// Generation `$0114` remains recognized but must be replaced on the next level save. A JML with
@@ -522,8 +695,11 @@ fn decode_base64(text: &str) -> Result<Vec<u8>, SmwUsV1VramPatchBuildError> {
 /// # Errors
 ///
 /// Returns a ROM range or mapping error if the fixed SMW-US fields cannot be read or the installed
-/// JML operand cannot be represented by LoROM.
-pub fn detect_smw_us_v1_vram_patch(rom: &RomImage) -> Result<SmwUsV1VramPatchState, RomError> {
+/// JML operand cannot be represented by `mapper`.
+pub fn detect_smw_us_v1_vram_patch_for_mapper(
+    rom: &RomImage,
+    mapper: Mapper,
+) -> Result<SmwUsV1VramPatchState, RomError> {
     let primary = rom.read(SMW_US_V1_VRAM_PATCH_PRIMARY_HOOK, 4)?;
     let secondary = rom.read(SMW_US_V1_VRAM_PATCH_SECONDARY_HOOK, 1)?[0] == JML;
     let version = rom.read(SMW_US_V1_LM_VRAM_VERSION_OFFSET, 1)?[0];
@@ -542,7 +718,7 @@ pub fn detect_smw_us_v1_vram_patch(rom: &RomImage) -> Result<SmwUsV1VramPatchSta
 
     let address =
         u32::from(primary[1]) | (u32::from(primary[2]) << 8) | (u32::from(primary[3]) << 16);
-    let payload = snes_to_pc(Mapper::LoRom, address)?;
+    let payload = snes_to_pc(mapper, address)?;
     let Some(header) = payload.checked_sub(lm_rats::HEADER_LEN) else {
         return Ok(SmwUsV1VramPatchState::Unknown {
             version,
@@ -740,5 +916,63 @@ mod tests {
             detect_smw_us_v1_vram_patch(&corrupt).unwrap(),
             SmwUsV1VramPatchState::Unknown { .. }
         ));
+    }
+
+    fn synthetic_pristine_vram_rom(len: usize) -> Vec<u8> {
+        let mut bytes = vec![0xff; len];
+        for &(offset, expected, _, _) in VRAM_HOOK_SITES {
+            bytes[offset..offset + expected.len()].copy_from_slice(expected);
+        }
+        bytes[0x0002_80d3..0x0002_80d6].copy_from_slice(&[0xa5, 0x47, 0x4a]);
+        bytes[0x0002_879d..0x0002_87a2].copy_from_slice(&[0xe2, 0x30, 0xa5, 0x55, 0xaa]);
+        bytes[SMW_US_V1_LM_VRAM_VERSION_OFFSET] = 0xff;
+        bytes
+    }
+
+    #[test]
+    fn hd16x9_hd21x9_and_all_mappers_install_detect_and_switch_cleanly() {
+        for mapper in [Mapper::LoRom, Mapper::ExLoRom, Mapper::Sa1] {
+            for kind in [
+                SmwUsV1VramPatchKind::Normal,
+                SmwUsV1VramPatchKind::Hd16x9,
+                SmwUsV1VramPatchKind::Hd21x9,
+            ] {
+                let len = if mapper == Mapper::LoRom {
+                    0x08_0000
+                } else {
+                    0x40_0000
+                };
+                let rom = RomImage::from_bytes(synthetic_pristine_vram_rom(len)).unwrap();
+                let plan = smw_us_v1_vram_patch_installation_plan(kind, mapper, rom.logical_len())
+                    .unwrap();
+                let mut project = Project::new(rom);
+                let installed = project.install_relocatable_patch(&plan).unwrap();
+                let block = &installed.blocks[0];
+                assert_eq!(block.payload.len(), kind.payload_len());
+
+                let expected_payload =
+                    smw_us_v1_vram_patch_payload(kind, mapper, block.payload.start).unwrap();
+                assert_eq!(
+                    &project.rom.logical_bytes()[block.payload.clone()],
+                    expected_payload.as_slice(),
+                    "payload mismatch for {kind:?} on {mapper:?}"
+                );
+
+                let detected =
+                    detect_smw_us_v1_vram_patch_for_mapper(&project.rom, mapper).unwrap();
+                assert!(
+                    matches!(
+                        detected,
+                        SmwUsV1VramPatchState::Installed {
+                            version,
+                            generation: CURRENT_GENERATION,
+                            requires_replacement: false,
+                            ..
+                        } if version == kind.version_byte()
+                    ),
+                    "unexpected detection state for {kind:?} on {mapper:?}: {detected:?}"
+                );
+            }
+        }
     }
 }

@@ -1332,8 +1332,12 @@ impl NativeApplication {
             modifiers: ShortcutModifiers::default(),
             key: ShortcutKey::Function(4),
         };
-        if gestures.contains(&original_f4) {
-            if self.integrated_emulator_options.use_f4 {
+        let test_level_f5 = ShortcutGesture {
+            modifiers: ShortcutModifiers::default(),
+            key: ShortcutKey::Function(5),
+        };
+        if gestures.contains(&original_f4) || gestures.contains(&test_level_f5) {
+            if self.integrated_emulator_options.use_f4 || gestures.contains(&test_level_f5) {
                 self.begin_live_emulator_test();
             } else {
                 let configured = configured_snes_emulator_tool_id(self.app.external_tools());
@@ -1343,6 +1347,14 @@ impl NativeApplication {
                     self.begin_direct_emulator_test();
                 }
             }
+            return;
+        }
+        let cheat_sheet_shift_f1 = ShortcutGesture {
+            modifiers: ShortcutModifiers::SHIFT,
+            key: ShortcutKey::Function(1),
+        };
+        if gestures.contains(&cheat_sheet_shift_f1) {
+            self.shortcut_cheat_sheet.toggle();
             return;
         }
         if let Some(activation) = frontend_ui::shortcut_activation(context, &self.app) {

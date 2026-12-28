@@ -1,9 +1,9 @@
 use eframe::egui;
 use lm_app::{AppState, Command, ControllerSnapshot, ExtendedUiTextKey, LocalizationCatalog};
 use lm_profile::{
-    SmwUsV1Map16RuntimeGeneration, SmwUsV1VramPatchState, detect_smw_us_v1_vram_patch,
-    probe_smw_us_v1_map16_runtime_generation, smw_us_v1_builtin_map16_runtime_installation_plan,
-    smw_us_v1_normal_vram_patch_installation_plan,
+    SmwUsV1Map16RuntimeGeneration, SmwUsV1VramPatchKind, SmwUsV1VramPatchState,
+    detect_smw_us_v1_vram_patch_for_mapper, probe_smw_us_v1_map16_runtime_generation,
+    smw_us_v1_builtin_map16_runtime_installation_plan, smw_us_v1_vram_patch_installation_plan,
 };
 use lm_project::{Project, RatsOwnershipManifest, RomMutation};
 use lm_rom::RomImage;
@@ -173,7 +173,8 @@ fn detect(app: &AppState) -> Result<SmwUsV1VramPatchState, String> {
         .controller_snapshot()
         .map_err(|error| error.to_string())?;
     let rom = RomImage::from_bytes(snapshot.rom_bytes).map_err(|error| error.to_string())?;
-    detect_smw_us_v1_vram_patch(&rom).map_err(|error| error.to_string())
+    detect_smw_us_v1_vram_patch_for_mapper(&rom, snapshot.identity.mapper)
+        .map_err(|error| error.to_string())
 }
 
 fn dialog_model(state: &SmwUsV1VramPatchState) -> VramPatchDialogModel {
@@ -182,7 +183,7 @@ fn dialog_model(state: &SmwUsV1VramPatchState) -> VramPatchDialogModel {
             selected: VramPatchSelection::Normal,
             none_enabled: true,
             normal_enabled: true,
-            hd_enabled: false,
+            hd_enabled: true,
             recognized: true,
         },
         SmwUsV1VramPatchState::Installed { version, .. } => VramPatchDialogModel {
@@ -193,7 +194,7 @@ fn dialog_model(state: &SmwUsV1VramPatchState) -> VramPatchDialogModel {
             },
             none_enabled: false,
             normal_enabled: true,
-            hd_enabled: false,
+            hd_enabled: true,
             recognized: true,
         },
         SmwUsV1VramPatchState::Unknown { .. } => VramPatchDialogModel {
@@ -213,9 +214,13 @@ pub(crate) fn prepare_level_save_command(
     selection: VramPatchSelection,
     command: Command,
 ) -> Result<Command, String> {
-    if selection != VramPatchSelection::Normal {
-        return Ok(command);
-    }
+    let kind = match selection {
+        VramPatchSelection::None => return Ok(command),
+        VramPatchSelection::Normal => SmwUsV1VramPatchKind::Normal,
+        VramPatchSelection::Hd16x9 => SmwUsV1VramPatchKind::Hd16x9,
+        VramPatchSelection::Hd21x9 => SmwUsV1VramPatchKind::Hd21x9,
+    };
+    let mapper = snapshot.identity.mapper;
     let image =
         RomImage::from_bytes(snapshot.rom_bytes.clone()).map_err(|error| error.to_string())?;
     let (expected_revision, description, mutation) = match command {
@@ -257,6 +262,9 @@ pub(crate) fn prepare_level_save_command(
     // is present before installing or replacing the Normal VRAM runtime so post-title level loads
     // never jump into uninitialized 0xFF bank tails.
     let ensure_map16_prerequisite = |staged: &mut Project| -> Result<(), String> {
+        if mapper != lm_rom::Mapper::LoRom {
+            return Ok(());
+        }
         match probe_smw_us_v1_map16_runtime_generation(staged.rom.logical_bytes())
             .map_err(|error| error.to_string())?
         {
@@ -276,27 +284,28 @@ pub(crate) fn prepare_level_save_command(
         }
     };
 
-    match detect_smw_us_v1_vram_patch(&staged.rom).map_err(|error| error.to_string())? {
+    match detect_smw_us_v1_vram_patch_for_mapper(&staged.rom, mapper)
+        .map_err(|error| error.to_string())?
+    {
         SmwUsV1VramPatchState::Absent => {
             ensure_map16_prerequisite(&mut staged)?;
-            let plan = smw_us_v1_normal_vram_patch_installation_plan(staged.rom.logical_len())
-                .map_err(|error| error.to_string())?;
+            let plan =
+                smw_us_v1_vram_patch_installation_plan(kind, mapper, staged.rom.logical_len())
+                    .map_err(|error| error.to_string())?;
             staged
                 .install_relocatable_patch(&plan)
                 .map_err(|error| error.to_string())?;
         }
         SmwUsV1VramPatchState::Installed {
+            version,
             requires_replacement: false,
             ..
-        } => {}
-        SmwUsV1VramPatchState::Installed {
-            owner,
-            requires_replacement: true,
-            ..
-        } => {
+        } if version == kind.version_byte() => {}
+        SmwUsV1VramPatchState::Installed { owner, .. } => {
             ensure_map16_prerequisite(&mut staged)?;
-            let mut plan = smw_us_v1_normal_vram_patch_installation_plan(staged.rom.logical_len())
-                .map_err(|error| error.to_string())?;
+            let mut plan =
+                smw_us_v1_vram_patch_installation_plan(kind, mapper, staged.rom.logical_len())
+                    .map_err(|error| error.to_string())?;
             for write in &mut plan.writes {
                 write.expected = staged
                     .rom
@@ -331,7 +340,7 @@ pub(crate) fn prepare_level_save_command(
     .map_err(|error| error.to_string())?;
     Ok(Command::CommitRomMutation {
         expected_revision,
-        description: format!("{description} and apply Normal VRAM patch"),
+        description: format!("{description} and apply {}", kind.label()),
         mutation: combined,
     })
 }
@@ -339,6 +348,7 @@ pub(crate) fn prepare_level_save_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lm_profile::detect_smw_us_v1_vram_patch;
     use lm_project::RomMutation;
     use lm_rats::{RatsBlock, make_header};
     use lm_rom::{Mapper, pc_to_snes};
@@ -402,14 +412,14 @@ mod tests {
     }
 
     #[test]
-    fn pristine_dialog_defaults_to_normal_and_also_allows_none() {
+    fn pristine_dialog_defaults_to_normal_and_enables_hd_variants() {
         assert_eq!(
             dialog_model(&SmwUsV1VramPatchState::Absent),
             VramPatchDialogModel {
                 selected: VramPatchSelection::Normal,
                 none_enabled: true,
                 normal_enabled: true,
-                hd_enabled: false,
+                hd_enabled: true,
                 recognized: true,
             }
         );
@@ -574,5 +584,66 @@ mod tests {
             prepare_level_save_command(&snapshot, VramPatchSelection::Normal, command).is_err()
         );
         assert_eq!(app.controller_snapshot().unwrap().rom_bytes, unknown_bytes);
+    }
+
+    #[test]
+    fn deferred_hd16x9_installs_and_upgrades_cleanly_to_hd21x9_with_undo() {
+        let mut app = AppState::default();
+        let baseline = vanilla_bytes();
+        app.load_rom(baseline.clone()).unwrap();
+
+        let snap1 = app.controller_snapshot().unwrap();
+        let save1 = Command::CommitRomMutation {
+            expected_revision: snap1.revision,
+            description: "Save level 105".into(),
+            mutation: RomMutation::unchanged(
+                snap1.identity.mapper,
+                RomImage::from_bytes(snap1.rom_bytes.clone())
+                    .unwrap()
+                    .logical_len(),
+            ),
+        };
+        let combined1 =
+            prepare_level_save_command(&snap1, VramPatchSelection::Hd16x9, save1).unwrap();
+        app.dispatch(combined1).unwrap();
+
+        let after_16x9 =
+            RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
+        assert!(matches!(
+            detect_smw_us_v1_vram_patch(&after_16x9).unwrap(),
+            SmwUsV1VramPatchState::Installed {
+                version: 2,
+                generation: 0x0115,
+                requires_replacement: false,
+                ..
+            }
+        ));
+
+        // Now switch from HD 16:9 to HD 21:9 atomically, reclaiming the old RATS owner.
+        let snap2 = app.controller_snapshot().unwrap();
+        let save2 = Command::CommitRomMutation {
+            expected_revision: snap2.revision,
+            description: "Switch to HD 21:9".into(),
+            mutation: RomMutation::unchanged(snap2.identity.mapper, after_16x9.logical_len()),
+        };
+        let combined2 =
+            prepare_level_save_command(&snap2, VramPatchSelection::Hd21x9, save2).unwrap();
+        app.dispatch(combined2).unwrap();
+
+        let after_21x9 =
+            RomImage::from_bytes(app.controller_snapshot().unwrap().rom_bytes).unwrap();
+        assert!(matches!(
+            detect_smw_us_v1_vram_patch(&after_21x9).unwrap(),
+            SmwUsV1VramPatchState::Installed {
+                version: 3,
+                generation: 0x0115,
+                requires_replacement: false,
+                ..
+            }
+        ));
+
+        app.dispatch(Command::Undo).unwrap();
+        app.dispatch(Command::Undo).unwrap();
+        assert_eq!(app.controller_snapshot().unwrap().rom_bytes, baseline);
     }
 }

@@ -46,7 +46,7 @@ impl CustomSpriteEditor {
         {
             self.error = Some(error);
         }
-        if self.controller.is_some() {
+        if self.controller.is_some() && self.window_open {
             self.clamp_index();
             self.load_form();
             egui::Window::new(text(catalog, ExtendedUiTextKey::CustomSpriteEditorTitle))
@@ -112,6 +112,7 @@ impl CustomSpriteEditor {
 
     fn clear(&mut self) {
         self.controller = None;
+        self.window_open = false;
         self.pending_close = None;
         self.search.clear();
         self.invalidate();

@@ -23,6 +23,7 @@ enum PendingClose {
 #[derive(Default)]
 pub(crate) struct SscSidecarEditor {
     controller: Option<SscSidecarController>,
+    window_open: bool,
     form: SscSourceForm,
     loaded_revision: Option<u64>,
     entry_index: usize,
@@ -49,16 +50,27 @@ impl SscSidecarEditor {
     }
 
     pub(crate) fn is_open(&self) -> bool {
-        self.controller.is_some() || self.loader.is_running()
+        (self.controller.is_some() && self.window_open) || self.loader.is_running()
     }
 
     pub(crate) fn open(&mut self) {
+        if self.controller.is_some() && !self.window_open {
+            self.window_open = true;
+            return;
+        }
         if self.is_open() {
             return;
         }
         let Some(path) = dialogs::choose_ssc_sidecar() else {
             return;
         };
+        self.open_path(path, true);
+    }
+
+    pub(crate) fn open_path(&mut self, path: PathBuf, show_window: bool) {
+        if self.loader.is_running() {
+            return;
+        }
         let mut requests = external_sprite_requests(&path);
         requests.insert(
             0,
@@ -68,8 +80,9 @@ impl SscSidecarEditor {
                 "SSC sidecar",
             ),
         );
-        if let Err(error) = self.loader.start(requests) {
-            self.error = Some(error);
+        match self.loader.start(requests) {
+            Ok(()) => self.window_open = show_window,
+            Err(error) => self.error = Some(error),
         }
     }
 
@@ -101,10 +114,12 @@ impl SscSidecarEditor {
         self.poll_io(context);
         if self.controller.is_some() {
             self.load_form();
-            egui::Window::new(text(catalog, ExtendedUiTextKey::SscEditorTitle))
-                .default_size([840.0, 680.0])
-                .vscroll(true)
-                .show(context, |ui| self.contents(ui, catalog));
+            if self.window_open {
+                egui::Window::new(text(catalog, ExtendedUiTextKey::SscEditorTitle))
+                    .default_size([840.0, 680.0])
+                    .vscroll(true)
+                    .show(context, |ui| self.contents(ui, catalog));
+            }
         }
         let approved = self.show_close_confirmation(context, catalog);
         self.show_error(context, catalog);
@@ -337,6 +352,7 @@ impl SscSidecarEditor {
 
     fn clear(&mut self) {
         self.controller = None;
+        self.window_open = false;
         self.loaded_revision = None;
         self.pending_close = None;
         self.resolved = None;

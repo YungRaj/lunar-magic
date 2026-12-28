@@ -24,7 +24,31 @@ pub(super) fn requests(
     ]
 }
 
+pub(super) fn pair_requests(data_path: PathBuf, descriptions_path: PathBuf) -> Vec<BoundedRead> {
+    let maximum = u64::try_from(MAX_CUSTOM_SPRITE_SIDECAR_LEN).unwrap_or(u64::MAX);
+    vec![
+        BoundedRead::new(data_path, maximum, "custom-sprite binary sidecar"),
+        BoundedRead::new(
+            descriptions_path,
+            maximum,
+            "custom-sprite description sidecar",
+        ),
+    ]
+}
+
 pub(super) fn decode(loaded: LoadedDocument) -> Result<CustomSpriteLibraryController, String> {
+    if loaded.files.len() == 2 {
+        let [(data_path, data), (descriptions_path, descriptions)] =
+            loaded.into_exact::<2>("custom-sprite")?;
+        return CustomSpriteLibraryController::decode(
+            data_path,
+            descriptions_path,
+            &data,
+            &descriptions,
+            SpriteLengthTable::standard(),
+        )
+        .map_err(|error| error.to_string());
+    }
     let [
         (data_path, data),
         (descriptions_path, descriptions),

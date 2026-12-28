@@ -172,7 +172,9 @@ pub(crate) struct NativeApplication {
     about_dialog: AboutDialog,
     diagnostics_dialog: DiagnosticsDialog,
     help_dialog: HelpDialog,
+    shortcut_cheat_sheet: crate::shortcut_cheat_sheet::ShortcutCheatSheet,
     shortcut_editor: ShortcutEditor,
+    auto_discovered_sidecar_rom: Option<std::path::PathBuf>,
     toolbar_editor: ToolbarEditor,
     toolbar_graphics_transfer: ToolbarGraphicsTransfer,
     update_dialog: crate::update_dialog::UpdateDialog,
@@ -1410,6 +1412,9 @@ impl NativeApplication {
 
     fn show_global_effects(&mut self, context: &egui::Context) {
         self.effects.show_rom_loader(context, &mut self.app);
+        self.sync_rom_sibling_sprite_sidecars();
+        self.handle_dropped_files(context);
+        crate::drag_drop::paint_drag_hover_overlay(context);
         self.effects.show_persistence(context, &mut self.app);
         if std::mem::take(&mut self.effects.completed_rom_save) {
             self.publish_user_toolbar_save_notifications();
@@ -1493,6 +1498,74 @@ impl NativeApplication {
         if self.effects.quit_requested {
             self.stop_user_toolbar_tools_on_close();
             context.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn sync_rom_sibling_sprite_sidecars(&mut self) {
+        let current = self.app.document_path.clone();
+        if current == self.auto_discovered_sidecar_rom {
+            return;
+        }
+        self.auto_discovered_sidecar_rom = current.clone();
+        let Some(rom_path) = current else {
+            return;
+        };
+        let discovered = crate::drag_drop::discover_rom_sprite_sidecars(&rom_path);
+        if let Some(ssc_path) = discovered.ssc
+            && !self.ssc_sidecar_editor.is_open()
+        {
+            self.ssc_sidecar_editor.open_path(ssc_path, false);
+        }
+        if let Some((mw2_path, mwt_path)) = discovered.custom_sprite_pair
+            && !self.custom_sprite_editor.is_open()
+        {
+            self.custom_sprite_editor
+                .open_pair_with_default_lengths(mw2_path, mwt_path, false);
+        }
+    }
+
+    fn handle_dropped_files(&mut self, context: &egui::Context) {
+        let dropped: Vec<std::path::PathBuf> = context.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|file| file.path.clone())
+                .collect()
+        });
+        for path in dropped {
+            match crate::drag_drop::classify_dropped_path(&path) {
+                Some(crate::drag_drop::DroppedFileAction::Rom(rom_path)) => {
+                    self.open_recent(context, rom_path);
+                }
+                Some(crate::drag_drop::DroppedFileAction::Mwl(mwl_path)) => {
+                    self.mwl_editor.open_path(mwl_path);
+                    self.app.status = "Opened dropped MWL level file".into();
+                }
+                Some(crate::drag_drop::DroppedFileAction::Ssc(ssc_path)) => {
+                    self.ssc_sidecar_editor.open_path(ssc_path, true);
+                    self.app.status = "Opened dropped SSC custom sprite metadata".into();
+                }
+                Some(crate::drag_drop::DroppedFileAction::CustomSpritePair {
+                    data,
+                    descriptions,
+                }) => {
+                    self.custom_sprite_editor.open_pair_with_default_lengths(
+                        data,
+                        descriptions,
+                        true,
+                    );
+                    self.app.status = "Opened dropped custom sprite library (.mw2/.mwt)".into();
+                }
+                None => {
+                    self.app.status = format!(
+                        "Ignored unsupported dropped file: {}",
+                        path.file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or("unknown")
+                    );
+                }
+            }
         }
     }
 }
@@ -1919,6 +1992,9 @@ impl eframe::App for NativeApplication {
                 Err(error) => self.effects.error = Some(error.to_string()),
             }
         }
+        if self.shortcut_cheat_sheet.show(context) {
+            self.shortcut_editor.open(self.app.shortcuts());
+        }
         if let Some(result) = self.toolbar_editor.show(context, self.app.localization()) {
             match result {
                 ToolbarEditorResult::Apply(toolbar) => match self.app.set_toolbar(toolbar) {
@@ -2128,47 +2204,69 @@ impl eframe::App for NativeApplication {
                         paths: if path_link_recovery_revision.is_some() {
                             self.rom_overworld_path_link_editor
                                 .staged_recovery_table(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         warps: if warp_link_recovery_revision.is_some() {
                             self.rom_overworld_warp_link_editor
                                 .staged_recovery_table(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         event_numbers: if event_number_recovery_revision.is_some() {
                             self.rom_overworld_event_number_editor
                                 .staged_recovery_map(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         event_reveals: if event_reveal_recovery_revision.is_some() {
                             self.rom_overworld_event_reveal_editor
                                 .staged_recovery_table(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         special_events: if special_event_recovery_revision.is_some() {
                             self.rom_overworld_special_event_editor
                                 .staged_recovery_table(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         event_tilemaps: if event_tilemap_recovery_revision.is_some() {
                             self.rom_overworld_event_tilemap_editor
                                 .staged_recovery_buffers(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         level_names: if level_name_recovery_revision.is_some() {
                             self.rom_overworld_level_name_editor
                                 .staged_recovery_table(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         player_starts: if player_start_recovery_revision.is_some() {
                             self.rom_overworld_player_start_editor
                                 .staged_recovery_starts(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         settings: if overworld_settings_recovery_revision.is_some() {
                             self.rom_overworld_settings_editor
                                 .staged_recovery_settings(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         messages: if overworld_message_recovery_revision.is_some() {
                             self.rom_overworld_message_editor
                                 .staged_recovery_messages(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                         boss_sequence: if boss_sequence_recovery_revision.is_some() {
                             self.rom_boss_sequence_editor
                                 .staged_recovery_table(&self.app)?
-                        } else { None },
+                        } else {
+                            None
+                        },
                     };
                     return self
                         .app
@@ -2328,8 +2426,7 @@ impl eframe::App for NativeApplication {
                 let staged_graphics_family = usize::from(graphics_recovery_revision.is_some())
                     + usize::from(exanimation_recovery_revision.is_some())
                     + usize::from(expanded_settings_recovery_revision.is_some());
-                if staged_editors == staged_graphics_family && staged_graphics_family >= 2
-                {
+                if staged_editors == staged_graphics_family && staged_graphics_family >= 2 {
                     let mut staged = self
                         .app
                         .project()
@@ -2366,8 +2463,9 @@ impl eframe::App for NativeApplication {
                         .clone();
                     let mut level = self.app.current_level();
                     if level_recovery_revision.is_some()
-                        && let Some((level_mutation, staged_level)) =
-                            self.vanilla_level_editor.staged_recovery_mutation(&self.app)?
+                        && let Some((level_mutation, staged_level)) = self
+                            .vanilla_level_editor
+                            .staged_recovery_mutation(&self.app)?
                     {
                         staged
                             .apply_mutation("Stage level recovery", &level_mutation)
@@ -2375,9 +2473,9 @@ impl eframe::App for NativeApplication {
                         level = Some(staged_level);
                     }
                     if level_assets_recovery_revision.is_some()
-                        && let Some((assets_mutation, assets_level, level_streams_modified)) =
-                            self.rom_level_assets_editor
-                                .staged_recovery_mutation(&self.app)?
+                        && let Some((assets_mutation, assets_level, level_streams_modified)) = self
+                            .rom_level_assets_editor
+                            .staged_recovery_mutation(&self.app)?
                     {
                         if level_recovery_revision.is_some() && level_streams_modified {
                             return Err(
@@ -2592,8 +2690,7 @@ impl eframe::App for NativeApplication {
                 } else if map16_recovery_revision.is_some() {
                     self.rom_map16_editor.staged_recovery_snapshot(&self.app)
                 } else if graphics_recovery_revision.is_some() {
-                    self.rom_graphics_editor
-                        .staged_recovery_snapshot(&self.app)
+                    self.rom_graphics_editor.staged_recovery_snapshot(&self.app)
                 } else if exanimation_recovery_revision.is_some() {
                     self.rom_exanimation_editor
                         .staged_recovery_snapshot(&self.app)

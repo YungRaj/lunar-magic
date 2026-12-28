@@ -84,6 +84,13 @@ impl MwlEditor {
         let Some(path) = dialogs::choose_mwl_document() else {
             return;
         };
+        self.open_path(path);
+    }
+
+    pub(crate) fn open_path(&mut self, path: std::path::PathBuf) {
+        if self.is_open() {
+            return;
+        }
         match self.loader.start(vec![BoundedRead::new(
             path,
             u64::try_from(MwlFile::MAX_FILE_BYTES).unwrap_or(u64::MAX),

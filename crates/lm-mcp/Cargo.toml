@@ -1,0 +1,18 @@
+[package]
+name = "lm-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lm-app = { path = "../lm-app" }
+lm-level = { path = "../lm-level" }
+lm-overworld = { path = "../lm-overworld" }
+lm-profile = { path = "../lm-profile" }
+lm-project = { path = "../lm-project" }
+lm-rats = { path = "../lm-rats" }
+lm-rom = { path = "../lm-rom" }
+
+[lints]
+workspace = true

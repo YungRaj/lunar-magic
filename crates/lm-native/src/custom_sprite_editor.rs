@@ -21,6 +21,7 @@ enum PendingClose {
 #[derive(Default)]
 pub(crate) struct CustomSpriteEditor {
     controller: Option<CustomSpriteLibraryController>,
+    window_open: bool,
     index: usize,
     form: CustomSpriteForm,
     form_key: Option<(u64, usize)>,
@@ -35,10 +36,14 @@ pub(crate) struct CustomSpriteEditor {
 
 impl CustomSpriteEditor {
     pub(crate) fn is_open(&self) -> bool {
-        self.controller.is_some() || self.loader.is_running()
+        (self.controller.is_some() && self.window_open) || self.loader.is_running()
     }
 
     pub(crate) fn open(&mut self) {
+        if self.controller.is_some() && !self.window_open {
+            self.window_open = true;
+            return;
+        }
         if self.is_open() {
             return;
         }
@@ -51,13 +56,52 @@ impl CustomSpriteEditor {
         let Some(lengths_path) = dialogs::choose_sprite_length_table() else {
             return;
         };
-        if let Err(error) = self.loader.start(document_io::requests(
+        match self.loader.start(document_io::requests(
             data_path,
             descriptions_path,
             lengths_path,
         )) {
-            self.error = Some(error);
+            Ok(()) => self.window_open = true,
+            Err(error) => self.error = Some(error),
         }
+    }
+
+    /// Loads a `.mw2` + `.mwt` custom-sprite library pair directly (for sibling auto-discovery or
+    /// drag-and-drop), falling back to standard SMW sprite record lengths.
+    pub(crate) fn open_pair_with_default_lengths(
+        &mut self,
+        data_path: std::path::PathBuf,
+        descriptions_path: std::path::PathBuf,
+        show_window: bool,
+    ) {
+        if self.loader.is_running() {
+            return;
+        }
+        match self
+            .loader
+            .start(document_io::pair_requests(data_path, descriptions_path))
+        {
+            Ok(()) => self.window_open = show_window,
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    /// Looks up a human-readable `.mwt` description for a sprite `(number, extra_bits)` from the
+    /// currently loaded custom sprite collection, if any.
+    #[allow(dead_code)]
+    pub(crate) fn tooltip_for_sprite(&self, sprite_number: u8, extra_bits: u8) -> Option<&str> {
+        let controller = self.controller.as_ref()?;
+        controller.library().entries().iter().find_map(|entry| {
+            let matches_sprite = entry.sprites.iter().any(|record| {
+                record.encoded.get(2).copied() == Some(sprite_number)
+                    && record
+                        .encoded
+                        .first()
+                        .copied()
+                        .is_some_and(|b| ((b >> 2) & 0x03) == (extra_bits & 0x03))
+            });
+            matches_sprite.then_some(entry.description.as_str())
+        })
     }
 
     fn load_form(&mut self) {

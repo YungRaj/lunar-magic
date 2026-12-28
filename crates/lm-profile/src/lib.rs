@@ -701,8 +701,10 @@ pub use vanilla_standard_object_map::{
 };
 pub use vram_patch::{
     SMW_US_V1_VRAM_PATCH_PRIMARY_HOOK, SMW_US_V1_VRAM_PATCH_SECONDARY_HOOK,
-    SmwUsV1VramPatchBuildError, SmwUsV1VramPatchState, detect_smw_us_v1_vram_patch,
+    SmwUsV1VramPatchBuildError, SmwUsV1VramPatchKind, SmwUsV1VramPatchState,
+    detect_smw_us_v1_vram_patch, detect_smw_us_v1_vram_patch_for_mapper,
     smw_us_v1_normal_vram_patch_installation_plan, smw_us_v1_normal_vram_patch_payload,
+    smw_us_v1_vram_patch_installation_plan, smw_us_v1_vram_patch_payload,
 };
 
 /// Complete, externally recovered ROM-layout metadata for one supported game revision.
